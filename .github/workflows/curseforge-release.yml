@@ -32,18 +32,11 @@ jobs:
           python-version: '3.12'
       - name: Test packaging safeguards
         run: python -m unittest discover -s scripts -p test_release.py
-      - name: Build and validate package
-        env:
-          IS_RELEASE: ${{ github.event_name == 'release' }}
-        run: |
-          if [ "$IS_RELEASE" = "true" ]; then
-            python scripts/release.py --github-release
-          else
-            python scripts/release.py
-          fi
-      - name: Upload to CurseForge
-        # Releases are uploaded from the maintainer's PC (updater STEP 7); run this only by hand.
-        if: github.event_name == 'workflow_dispatch' && inputs.upload
+      - name: Build and validate package (dry-run)
+        if: github.event_name == 'workflow_dispatch' && !inputs.upload
+        run: python scripts/release.py
+      - name: Build, validate, and upload to CurseForge
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.upload)
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           IS_RELEASE: ${{ github.event_name == 'release' }}
@@ -65,4 +58,3 @@ jobs:
           path: dist/*
           if-no-files-found: ignore
           retention-days: 30
-

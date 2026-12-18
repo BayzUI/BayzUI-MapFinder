@@ -1,0 +1,11 @@
+{
+  "entries": 25720,
+  "shards": 42,
+  "types": {
+    "item": 5769,
+    "npc": 7927,
+    "object": 7882,
+    "quest": 4142
+  },
+  "world_coordinates_only": true
+}

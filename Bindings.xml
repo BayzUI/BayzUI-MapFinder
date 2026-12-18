@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="BAYZUI_PAD_FOCUS" header="BAYZUIPAD" category="ADDONS">
+		if BayzUI_GamePad and BayzUI_GamePad.EnterHUD then BayzUI_GamePad.EnterHUD(true) end
+	</Binding>
+</Bindings>

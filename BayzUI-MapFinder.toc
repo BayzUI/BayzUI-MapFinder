@@ -1,0 +1,117 @@
+## Interface: 16001
+## Title: BayzUI - Map Finder
+## Title-enUS: BayzUI - Map Finder
+## Title-koKR: BayzUI - Map Finder
+## Title-deDE: BayzUI - Map Finder
+## Title-frFR: BayzUI - Map Finder
+## Title-esES: BayzUI - Map Finder
+## Title-esMX: BayzUI - Map Finder
+## Title-ruRU: BayzUI - Map Finder
+## Title-zhCN: BayzUI - Map Finder
+## Title-zhTW: BayzUI - Map Finder
+## Notes: Offline monster, NPC, object, quest, and item location & waypoint finder on the world map (8 languages)
+## Notes-koKR: 월드맵에서 몬스터·NPC·오브젝트·퀘스트·아이템 위치를 검색하고 지도 핀 및 웨이포인트로 안내합니다. (8개 언어 지원)
+## Notes-enUS: Offline monster, NPC, object, quest, and item location & waypoint finder on the world map (8 languages)
+## Notes-deDE: Offline-Suche nach Monstern, NSC, Objekten, Quests und Gegenständen auf der Weltkarte mit Wegpunkten (8 Sprachen)
+## Notes-frFR: Recherche hors ligne de monstres, PNJ, objets interactifs, quêtes et objets sur la carte du monde, avec points de passage (8 langues)
+## Notes-esES: Buscador sin conexión de monstruos, PNJ, objetos interactivos, misiones y objetos en el mapa del mundo con puntos de ruta (8 idiomas)
+## Notes-esMX: Buscador sin conexión de monstruos, PNJ, objetos interactivos, misiones y objetos en el mapa del mundo con puntos de ruta (8 idiomas)
+## Notes-ruRU: Офлайн-поиск монстров, НИП, объектов, заданий и предметов на карте мира с путевыми точками (8 языков)
+## Notes-zhCN: 离线在世界地图上搜索怪物、NPC、物体、任务和物品位置并设置路径点（8 种语言）
+## Notes-zhTW: 離線在世界地圖上搜尋怪物、NPC、物件、任務和物品位置並設定路徑點（8 種語言）
+## X-License: GPL-3.0
+## X-Credits: Classic-DB (CMaNGOS, GPL-3.0)
+## X-Website: https://github.com/BayzUI/BayzUI-MapFinder
+## OptionalDeps: BayzUI-Data
+## Author: BayzUI
+## Version: 1.0.0
+## Category: BayzUI
+## SavedVariables: BayzUI_MapFinderDB, BayzUI_SharedData, BayzUI_ShareStore_MapFinder
+## X-Donate: https://buymeacoffee.com/qqhrqqhr2
+## IconTexture: Interface\AddOns\BayzUI-MapFinder\Media\Icon
+## AddonCompartmentFunc: BayzUI_MapFinder_OnAddonCompartmentClick
+## X-Curse-Project-ID: 1755566
+
+Libs\BayzUIGamePad\GamePad.lua
+Libs\BayzUISkin\Skin.lua
+Libs\BayzUIShare\Share.lua
+Libs\BayzUIWaypointArrow\WaypointArrow.lua
+Libs\BayzUISettings\Settings.lua
+Core\Init.lua
+Core\UIKit.lua
+Core\Locales.lua
+Core\WorldMapDock.lua
+Core\SharedData.lua
+Database\Locations_001.lua
+Database\Locations_002.lua
+Database\Locations_003.lua
+Database\Locations_004.lua
+Database\Locations_005.lua
+Database\Locations_006.lua
+Database\Locations_007.lua
+Database\Locations_008.lua
+Database\Locations_009.lua
+Database\Locations_010.lua
+Database\Locations_011.lua
+Database\Locations_012.lua
+Database\Locations_013.lua
+Database\Locations_014.lua
+Database\Locations_015.lua
+Database\Locations_016.lua
+Database\Locations_017.lua
+Database\Locations_018.lua
+Database\Locations_019.lua
+Database\Locations_020.lua
+Database\Locations_021.lua
+Database\Locations_022.lua
+Database\Locations_023.lua
+Database\Locations_024.lua
+Database\Locations_025.lua
+Database\Locations_026.lua
+Database\Locations_027.lua
+Database\Locations_028.lua
+Database\Locations_029.lua
+Database\Locations_030.lua
+Database\Locations_031.lua
+Database\Locations_032.lua
+Database\Locations_033.lua
+Database\Locations_034.lua
+Database\Locations_035.lua
+Database\Locations_036.lua
+Database\Locations_037.lua
+Database\Locations_038.lua
+Database\Locations_039.lua
+Database\Locations_040.lua
+Database\Locations_041.lua
+Database\Locations_042.lua
+Database\SharedEntries.lua
+Database\ForeverOverrides.lua
+Database\NPCSubNames.lua
+Database\AllNames_koKR.lua
+Database\AllNames_deDE.lua
+Database\AllNames_frFR.lua
+Database\AllNames_esES.lua
+Database\AllNames_ruRU.lua
+Database\AllNames_zhCN.lua
+Database\AllNames_zhTW.lua
+Database\SharedNames.lua
+Database\RareMonsters.lua
+Database\HunterPets.lua
+Database\MapRevealData.lua
+Database\QuestData.lua
+Database\QuestRequirements.lua
+Database\ShareSeed.lua
+Database\SharedQuests.lua
+Data\ZoneAndGatherData.lua
+Modules\SearchEngine.lua
+Modules\MapEnhancements.lua
+UI\LanguageDropdown.lua
+UI\OptionsWindow.lua
+UI\SearchPanel.lua
+Modules\QuestLogPins.lua
+Modules\ServiceNpcPins.lua
+Modules\QuestObjectivePins.lua
+Modules\RareAlert.lua
+Modules\NpcSpots.lua
+Modules\ZoneExits.lua
+Modules\PetsAndRouting.lua

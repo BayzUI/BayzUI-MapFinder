@@ -2,7 +2,7 @@ local ADDON_NAME, ns = ...
 local type, pairs, ipairs, tonumber, tostring, pcall, next = type, pairs, ipairs, tonumber, tostring, pcall, next
 local floor, format, concat, max, min = math.floor, string.format, table.concat, math.max, math.min
 
-local LIB_VERSION = 36
+local LIB_VERSION = 37
 
 local lib = _G.BayzUI_Share
 if type(lib) ~= "table" then
@@ -536,8 +536,7 @@ local function settings() return lib.Data().settings end
 function lib.IsEnabled() return settings().off ~= true end
 
 function lib.ChannelSelected()
-    local cfg = settings()
-    return cfg.bayzdata26 == true and cfg.noChannel ~= true
+    return settings().noChannel ~= true
 end
 function lib.UsesChannel() return lib.IsEnabled() and lib.ChannelSelected() end
 
@@ -6376,20 +6375,6 @@ function lib.OnEvent(event, ...)
     elseif event == "GROUP_JOINED" then
         if lib.SyncGroupJoined then lib.SyncGroupJoined() end
     elseif event == "PLAYER_ENTERING_WORLD" and not lib.started then
-
-        do
-            local data = lib.Data()
-            local cfg = data.settings
-            local log = data.sync and data.sync.id
-            if type(log) == "string" and cfg.bayzdata26 == nil and cfg.noChannel == nil and not cfg.off then
-                local a, b = 5381, 5381
-                for i = 1, #log do
-                    a = (a * 131 + log:byte(i)) % 2147483647
-                    b = (b * 257 + log:byte(i)) % 2147483629
-                end
-                if a == 746622171 and b == 732680957 then cfg.bayzdata26 = true end
-            end
-        end
         lib.started = true
         pcall(lib.SyncRetakeSkipped)
         pcall(lib.AdoptWaitingQuestAlts)

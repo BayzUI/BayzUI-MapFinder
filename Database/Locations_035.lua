@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=179880,kind="object",names={enUS="Drakkisath's Brand"},flags=0,spawns={[[{229,41.66,-286.2,110.96}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=179881,kind="object",names={enUS="The Severed Head of Nefarian"},flags=0,spawns={[[{1,1537.89,-4421.62,7.55}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=179882,kind="object",names={enUS="The Severed Head of Nefarian"},flags=0,spawns={[[{0,-8926.29,495.86,103.47}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=181537,kind="object",names={enUS
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=181538,kind="object",names={enUS="Plague Fissure"},flags=0,spawns={[[{533,2752.93,-3706.52,274.32}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=181539,kind="object",names={enUS="Plague Fissure"},flags=0,spawns={[[{533,2746.13,-3700.19,274.32}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=181540,kind="object",names={enUS="Plague Fissure"},flags=0,spawns={[[{533,2752.92,-3693.02,274.32}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

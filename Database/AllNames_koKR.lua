@@ -1,6 +1,13 @@
 BayzUIMapFinderTranslations = BayzUIMapFinderTranslations or {}
+local _, ns = ...
+if ns and ns.SharedData and ns.SharedData.DeferBundledLocale and ns.SharedData.DeferBundledLocale("koKR") then
+    BayzUIMapFinderTranslations.koKR = BayzUIMapFinderTranslations.koKR or {}
+    return
+end
 local L = BayzUIMapFinderTranslations.koKR or {}
 BayzUIMapFinderTranslations.koKR = L
+assert(loadstring([==[
+local L = ...
 local T_item = L.item or {}
 L.item = T_item
 T_item[85]="더러운 가죽 조끼"
@@ -29146,3 +29153,4 @@ T_subname[16786]="은빛 여명회"
 T_subname[16787]="은빛 여명회"
 T_subname[17249]="검은 불길"
 T_subname[17598]="탄약 상인"
+]==], "AllNames_koKR"))(L)

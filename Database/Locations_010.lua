@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=22730,kind="item",names={enUS="Eyestalk Waist Cord"},flags=0,spawns={[[{531,-8578.65,1985.85,100.3}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=22731,kind="item",names={enUS="Cloak of the Devoured"},flags=0,spawns={[[{531,-8578.65,1985.85,100.3}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=22732,kind="item",names={enUS="Mark of C'Thun"},flags=0,spawns={[[{531,-8578.65,1985.85,100.3}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=737,kind="npc",names={enUS="Kebo
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=738,kind="npc",names={enUS="Private Thorsen"},flags=3,spawns={[[{0,-11313.9,-202.77,75.58}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=739,kind="npc",names={enUS="Brother Nimetz"},flags=2,spawns={[[{0,-11320.2,-193.34,76.23}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=740,kind="npc",names={enUS="Adolescent Whelp"},flags=0,spawns={[[{0,-10607.8,-2595.48,23.56},{0,-10638.8,-2573.72,22.56},{0,-10557.8,-2551.18,19.69},{0,-10535.5,-2618.63,22.98},{0,-10528.5,-2541.92,19.84},{0,-10579.1,-2478.08,22.57},{0,-10642.5,-2517.79,26.84}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

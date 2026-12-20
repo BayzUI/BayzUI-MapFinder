@@ -6,6 +6,8 @@ if ns and ns.SharedData and ns.SharedData.DeferBundledLocale and ns.SharedData.D
 end
 local L = BayzUIMapFinderTranslations.deDE or {}
 BayzUIMapFinderTranslations.deDE = L
+assert(loadstring([==[
+local L = ...
 local T_item = L.item or {}
 L.item = T_item
 T_item[85]="Schmutzige Lederweste"
@@ -25325,3 +25327,4 @@ T_subname[16786]="Die Argentumdämmerung"
 T_subname[16787]="Die Argentumdämmerung"
 T_subname[17249]="The Black Flame"
 T_subname[17598]="Munitionsverkäufer"
+]==], "AllNames_deDE"))(L)

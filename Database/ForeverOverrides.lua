@@ -1,12 +1,52 @@
+local _, ns = ...
+local _raw = [===[
+local ns = ...
 BayzUIMapFinderData = BayzUIMapFinderData or {}
+local findByEn = type(ns) == "table" and ns.FindByEnglishName
+local byKind
+local function getByKind()
+  if byKind then return byKind end
+  byKind = { npc = {}, item = {}, object = {}, quest = {} }
+  local getEn = type(ns) == "table" and ns.EntryEnglishName
+  for _, e in ipairs(BayzUIMapFinderData) do
+    local kind = rawget(e, 2) or rawget(e, "kind")
+    local bucket = byKind[kind]
+    if bucket then
+      local en = getEn and getEn(e)
+      if not en then
+        local v3 = rawget(e, 3)
+        if type(v3) == "string" then
+          en = v3
+        else
+          local names = rawget(e, "names")
+          en = type(names) == "table" and names.enUS or nil
+        end
+      end
+      if en and not bucket[en] then bucket[en] = e end
+    end
+  end
+  return byKind
+end
 local function attach(kind, name, zone, flags, alias)
   local target
-  for _, e in ipairs(BayzUIMapFinderData) do
-    if e.kind == kind and e.names and e.names.enUS == name then target = e; break end
+  if findByEn then
+    target = findByEn(kind, name)
+  else
+    local map = getByKind()
+    local bucket = map[kind]
+    if not bucket then
+      bucket = {}
+      map[kind] = bucket
+    end
+    target = bucket[name]
   end
   if not target then
     target = {kind=kind, names={enUS=name}, spawns={}}
     BayzUIMapFinderData[#BayzUIMapFinderData+1] = target
+    if byKind then
+      byKind[kind] = byKind[kind] or {}
+      byKind[kind][name] = target
+    end
   end
   target.zone = zone
   if flags and flags ~= 0 then
@@ -32,3 +72,15 @@ attach("item","Whimsyfin","Redridge Mountains",0,"물고기 낚시")
 attach("item","Musical Gustjumper","Zephras Isle",0,"숨겨진 아이템 개구리")
 attach("item","Rockslicer","The Deadmines",0,"도끼 광맥")
 attach("item","Armor of the Fang","Wailing Caverns",0,"송곳니 갑옷")
+]===]
+local function run()
+  local src = _raw
+  _raw = nil
+  local fn = loadstring and src and loadstring(src, "BayzUI-MapFinder:ForeverOverrides")
+  if fn then fn(ns) end
+end
+if type(ns) == "table" and ns.DeferLocationsHook then
+  ns.DeferLocationsHook(run)
+else
+  run()
+end

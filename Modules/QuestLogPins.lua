@@ -103,15 +103,40 @@ local entryByKey
 
 local function isSecret(v) return issecretvalue and issecretvalue(v) end
 
-local function spotKey(sp)
-    if type(sp) ~= "table" or type(sp[2]) ~= "number" or type(sp[3]) ~= "number" then return nil end
-    local m, x, y = sp[1], math.floor(sp[2] + 0.5), math.floor(sp[3] + 0.5)
-
+local function spotKeyCoords(m, x, y)
+    if type(x) ~= "number" or type(y) ~= "number" then return nil end
+    x, y = math.floor(x + 0.5), math.floor(y + 0.5)
     if type(m) == "number" and m >= 0 and m < 524288 and m == math.floor(m)
         and x >= -65536 and x < 65536 and y >= -65536 and y < 65536 then
         return (m * 131072 + x + 65536) * 131072 + y + 65536
     end
     return tostring(m) .. ":" .. x .. ":" .. y
+end
+
+local function spotKey(sp)
+    if type(sp) ~= "table" then return nil end
+    return spotKeyCoords(sp[1], sp[2], sp[3])
+end
+
+local sfind, ssub = string.find, string.sub
+local function scanPackedSpotKeys(raw, onKey)
+    local pos, len = 1, #raw
+    while pos <= len do
+        local open = sfind(raw, "{", pos, true)
+        if not open then break end
+        local c1 = sfind(raw, ",", open + 1, true)
+        local c2 = c1 and sfind(raw, ",", c1 + 1, true)
+        local c3 = c2 and sfind(raw, ",", c2 + 1, true)
+        local close = c3 and sfind(raw, "}", c3 + 1, true)
+        if not close then break end
+        local key = spotKeyCoords(
+            tonumber(ssub(raw, open + 1, c1 - 1)),
+            tonumber(ssub(raw, c1 + 1, c2 - 1)),
+            tonumber(ssub(raw, c2 + 1, c3 - 1))
+        )
+        if key then onKey(key) end
+        pos = close + 1
+    end
 end
 
 function ns.QuestLevelPrefix(questID)
@@ -150,31 +175,121 @@ function ns.QuestLevelPrefix(questID)
     return "[" .. level .. suffix .. "] "
 end
 
+local function ensureNpcBySpot()
+    if npcBySpot then return npcBySpot end
+    if not questIndex then return nil end
+    local index = ns.EntityIndex and ns.EntityIndex()
+    local data = _G.BayzUIMapFinderData or {}
+    local wantedSpots, questRawToKey = {}, {}
+    local hasUnpackedQuest = false
+    local getPacked = ns.EntryPackedSpawns
+    for _, q in pairs(questIndex) do
+        local pk = getPacked and getPacked(q) or rawget(q, "packedSpawns")
+        if type(pk) == "string" and pk ~= "" then
+            local pos, len = 1, #pk
+            while pos <= len do
+                local open = sfind(pk, "{", pos, true)
+                if not open then break end
+                local c1 = sfind(pk, ",", open + 1, true)
+                local c2 = c1 and sfind(pk, ",", c1 + 1, true)
+                local c3 = c2 and sfind(pk, ",", c2 + 1, true)
+                local close = c3 and sfind(pk, "}", c3 + 1, true)
+                if not close then break end
+                local k = spotKeyCoords(
+                    tonumber(ssub(pk, open + 1, c1 - 1)),
+                    tonumber(ssub(pk, c1 + 1, c2 - 1)),
+                    tonumber(ssub(pk, c2 + 1, c3 - 1))
+                )
+                if k then
+                    wantedSpots[k] = true
+                    questRawToKey[ssub(pk, open + 1, c3 - 1)] = k
+                end
+                pos = close + 1
+            end
+        else
+            local sp = rawget(q, "spawns")
+            if type(sp) == "table" then
+                for i = 1, #sp do
+                    local key = spotKey(sp[i])
+                    if key then
+                        wantedSpots[key] = true
+                        hasUnpackedQuest = true
+                    end
+                end
+            end
+        end
+    end
+    local bySpot = {}
+    if next(wantedSpots) ~= nil then
+        local function scanNpc(e)
+            local pk = getPacked and getPacked(e) or rawget(e, "packedSpawns")
+            if type(pk) == "string" and pk ~= "" then
+                if not hasUnpackedQuest then
+                    local pos, len = 1, #pk
+                    while pos <= len do
+                        local open = sfind(pk, "{", pos, true)
+                        if not open then break end
+                        local c1 = sfind(pk, ",", open + 1, true)
+                        local c2 = c1 and sfind(pk, ",", c1 + 1, true)
+                        local c3 = c2 and sfind(pk, ",", c2 + 1, true)
+                        local close = c3 and sfind(pk, "}", c3 + 1, true)
+                        if not close then break end
+                        local k = questRawToKey[ssub(pk, open + 1, c3 - 1)]
+                        if k and not bySpot[k] then bySpot[k] = e end
+                        pos = close + 1
+                    end
+                else
+                    scanPackedSpotKeys(pk, function(k)
+                        if wantedSpots[k] and not bySpot[k] then bySpot[k] = e end
+                    end)
+                end
+            else
+                local sp = rawget(e, "spawns")
+                if type(sp) == "table" then
+                    for i = 1, #sp do
+                        local key = spotKey(sp[i])
+                        if key and wantedSpots[key] and not bySpot[key] then bySpot[key] = e end
+                    end
+                end
+            end
+        end
+        local npcs = index and index.npc
+        if npcs then
+            for _, e in pairs(npcs) do scanNpc(e) end
+        else
+            for i = 1, #data do
+                local e = data[i]
+                if type(e) == "table" and e.kind == "npc" then scanNpc(e) end
+            end
+        end
+    end
+    npcBySpot = bySpot
+    return bySpot
+end
+
 function QuestLogPins.buildIndexes()
     if questIndex then return end
     if InCombatLockdown and InCombatLockdown() then return end
     local index = ns.EntityIndex and ns.EntityIndex()
-    local quests, bySpot, byKey = index and index.quest or {}, {}, {}
+    local quests, byKey = index and index.quest or {}, {}
     if index then
         setmetatable(byKey, { __index = function(_, key)
             local kind, id = key:match("^(%a+):(%d+)$")
             if kind == "npc" or kind == "object" then return index[kind][tonumber(id)] end
         end })
-    end
-    for _, e in ipairs(_G.BayzUIMapFinderData or {}) do
-        if not index and (e.kind == "npc" or e.kind == "object") and e.id and e.spawns then
-            byKey[e.kind .. ":" .. e.id] = byKey[e.kind .. ":" .. e.id] or e
-        end
-        if not index and e.kind == "quest" and e.id then
-            quests[e.id] = e
-        elseif e.kind == "npc" and e.spawns then
-            for _, sp in ipairs(e.spawns) do
-                local key = spotKey(sp)
-                if key and not bySpot[key] then bySpot[key] = e end
+    else
+        local data = _G.BayzUIMapFinderData or {}
+        local hasSpawns = ns.HasEntrySpawns
+        for _, e in ipairs(data) do
+            if (e.kind == "npc" or e.kind == "object") and e.id and (hasSpawns and hasSpawns(e) or e.spawns) then
+                local k = e.kind .. ":" .. e.id
+                if not byKey[k] then byKey[k] = e end
+            elseif e.kind == "quest" and e.id then
+                quests[e.id] = e
             end
         end
     end
-    questIndex, npcBySpot, entryByKey = quests, bySpot, byKey
+    questIndex, npcBySpot, entryByKey = quests, nil, byKey
 end
 
 local turnInCache = {}
@@ -192,10 +307,11 @@ function QuestLogPins.turnInSpawns(entry)
     local n = #spawns
     local result = spawns
     if n >= 2 and n % 2 == 0 then
+        local bySpot = ensureNpcBySpot()
         local npcCount = 0
         for _, sp in ipairs(spawns) do
             local key = spotKey(sp)
-            if key and npcBySpot[key] then npcCount = npcCount + 1 end
+            if key and bySpot and bySpot[key] then npcCount = npcCount + 1 end
         end
         local allNpc = npcCount == n
         local noNpc = npcCount == 0
@@ -273,7 +389,8 @@ end
 function QuestLogPins.turnInNameAt(sp)
     QuestLogPins.buildIndexes()
     local key = spotKey(sp)
-    local npc = key and npcBySpot and npcBySpot[key]
+    local bySpot = key and ensureNpcBySpot()
+    local npc = bySpot and bySpot[key]
     local name = npc and ns.GetLocalizedEntityName and ns.GetLocalizedEntityName(npc)
     return type(name) == "string" and name ~= "" and name or nil
 end
@@ -488,7 +605,8 @@ function QuestLogPins.refresh()
                             end
                         end
                         if not group then
-                            local npc = npcBySpot[key]
+                            local bySpot = npcBySpot or ensureNpcBySpot()
+                            local npc = bySpot and bySpot[key]
                             group = { px = px, py = py, cw = cw, ch = ch, spawn = sp, quests = {}, ids = {},
                                 npcName = npc and ns.GetLocalizedEntityName and ns.GetLocalizedEntityName(npc) or nil }
                             groups[#groups + 1] = group

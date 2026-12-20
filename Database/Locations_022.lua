@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=14892,kind="npc",names={enUS="Fang"},flags=0,spawns={[[{1,-26.37,-2618.95,97.31}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=14893,kind="npc",names={enUS="Guard Kurall"},flags=0,spawns={[[{1,52.78,-2696.62,92.04}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=14894,kind="npc",names={enUS="Swarm of bees"},flags=0,spawns={[[{1,224.01,-2901.3,97.19},{1,223.97,-2899.4,97.05},{1,223.99,-2901.09,96.94},{1,223.94,-2899.91,97.22}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=16433,kind="npc",names={enUS="Ar
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=16434,kind="npc",names={enUS="Argent Dawn Champion"},flags=0,spawns={[[{0,-8834.53,643.03,95.25},{0,-4888.24,-945.97,501.55},{0,2251.9,-5310.87,82.25},{1,9908.96,2521.1,1316.48}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=16435,kind="npc",names={enUS="Argent Dawn Cleric"},flags=0,spawns={[[{0,1584.52,248.0,-61.99},{1,-1256.82,75.16,127.89},{1,1581.37,-4411.9,7.44}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=16436,kind="npc",names={enUS="Argent Dawn Priest"},flags=0,spawns={[[{0,1584.52,248.0,-61.99},{1,-1256.82,75.16,127.89},{1,1581.37,-4411.9,7.44}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

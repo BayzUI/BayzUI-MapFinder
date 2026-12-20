@@ -67,11 +67,13 @@ function ns.InitializeDatabase()
     if CONST_DB.corpseArrow == nil then CONST_DB.corpseArrow = true end
     if CONST_DB.rareAlert == nil then CONST_DB.rareAlert = true end
     if CONST_DB.rareAlertSound == nil then CONST_DB.rareAlertSound = true end
+    if CONST_DB.sharedRareAlert == nil then CONST_DB.sharedRareAlert = true end
     if CONST_DB.questLogPins == nil then CONST_DB.questLogPins = true end
     if CONST_DB.questLogPinsAll == nil then CONST_DB.questLogPinsAll = false end
     if CONST_DB.questObjectivePins == nil then CONST_DB.questObjectivePins = true end
     if CONST_DB.serviceNpcPins == nil then CONST_DB.serviceNpcPins = true end
     if CONST_DB.serviceNpcPinsZones == nil then CONST_DB.serviceNpcPinsZones = false end
+    if CONST_DB.showWishlistPins == nil then CONST_DB.showWishlistPins = true end
     if type(CONST_DB.serviceNpcTypes) ~= "table" then CONST_DB.serviceNpcTypes = {} end
     if type(CONST_DB.buttonPos) ~= "table" then
         CONST_DB.buttonPos = { x = 0.04, y = 0.12 }
@@ -269,18 +271,71 @@ _G.BayzUIMapFinderAPI = {
             local ok, name = pcall(fn, e, locale)
             if ok and type(name) == "string" and name ~= "" then return name end
         end
-        local names = e and e.names
-        if type(names) ~= "table" then return nil end
-        return names[locale or (GetLocale and GetLocale()) or "enUS"] or names.enUS
+        local names = e and rawget(e, "names")
+        if type(names) == "table" then
+            return names[locale or (GetLocale and GetLocale()) or "enUS"] or names.enUS
+        end
+        return ns.EntryEnglishName and ns.EntryEnglishName(e) or nil
     end,
     IsAutoWaypoint = function()
         return not (ns.DB and ns.DB.autoWaypoint == false)
     end,
-    GetData = function() return _G.BayzUIMapFinderData end,
+    GetData = function()
+        if ns.EnsureLocations then ns.EnsureLocations() end
+        return _G.BayzUIMapFinderData
+    end,
     GetTranslations = function() return _G.BayzUIMapFinderTranslations end,
     GetQuestData = function() return _G.BayzUIMapFinderQuestData end,
 
-    GetQuestRequirements = function() return _G.BayzUIMapFinderQuestRequirements end,
+    GetQuestRequirements = function()
+        if type(ns._loadQuestRequirements) == "function" then
+            local fn = ns._loadQuestRequirements
+            ns._loadQuestRequirements = nil
+            pcall(fn)
+        end
+        return _G.BayzUIMapFinderQuestRequirements
+    end,
+
+    PlanSmartRoute = function(mapID, x, y, label, opts)
+        local fn = ns.PlanSmartRoute
+        if type(fn) == "function" then return fn(mapID, x, y, label, opts) end
+        return false, nil, "not_ready"
+    end,
+
+    ShowItemSource = function(itemID, itemName)
+        local fn = ns.ShowItemSource
+        if type(fn) == "function" then return fn(itemID, itemName) end
+        return false, "not_ready"
+    end,
+
+    FindNearestService = function(quickKey, opts)
+        local fn = ns.FindNearestServiceNpc
+        if type(fn) == "function" then return fn(quickKey, opts) end
+        return nil, "not_ready"
+    end,
+
+    StartFarmingLoop = function(mode, mapID, opts)
+        local fn = ns.PetsAndRouting and ns.PetsAndRouting.StartLoop
+        if type(fn) == "function" then return fn(mode, mapID, opts) end
+        return nil, "not_ready"
+    end,
+
+    ClearFarmingLoop = function()
+        local fn = ns.PetsAndRouting and ns.PetsAndRouting.ClearLoop
+        if type(fn) == "function" then return fn() end
+        return false
+    end,
+
+    GetActiveFarmingLoop = function()
+        local fn = ns.PetsAndRouting and ns.PetsAndRouting.GetActiveLoop
+        if type(fn) == "function" then return fn() end
+        return nil
+    end,
+
+    RefreshWishlistPins = function()
+        local fn = ns.RefreshWishlistPins
+        if type(fn) == "function" then return fn() end
+    end,
 }
 
 CoreBootstrap.InitializeDatabase = ns.InitializeDatabase

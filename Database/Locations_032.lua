@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=174486,kind="object",names={enUS="Chair"},flags=0,spawns={[[{230,861.26,-163.53,-49.74}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=174487,kind="object",names={enUS="Chair"},flags=0,spawns={[[{230,840.37,-151.91,-49.74}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=174488,kind="object",names={enUS="Chair"},flags=0,spawns={[[{230,839.13,-149.91,-49.74}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=176038,kind="object",names={enUS
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=176039,kind="object",names={enUS="Subway Bench"},flags=0,spawns={[[{369,-64.25,25.16,-4.29}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=176040,kind="object",names={enUS="Subway Bench"},flags=0,spawns={[[{369,-64.4,28.51,-4.29}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=176041,kind="object",names={enUS="Subway Bench"},flags=0,spawns={[[{369,-64.57,21.83,-4.29}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

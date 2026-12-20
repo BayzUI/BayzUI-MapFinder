@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=16566,kind="item",names={enUS="Warlord's Chain Helmet"},flags=0,spawns={[[{450,261.77,86.28,25.8}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=16567,kind="item",names={enUS="General's Chain Legguards"},flags=0,spawns={[[{450,261.77,86.28,25.8}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=16568,kind="item",names={enUS="Warlord's Chain Shoulders"},flags=0,spawns={[[{450,261.77,86.28,25.8}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=18603,kind="item",names={enUS="S
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=18604,kind="item",names={enUS="Tears of the Hederine"},flags=0,spawns={[[{1,4546.76,-4254.31,906.09},{1,4761.92,-4927.4,884.43},{1,4977.08,-4533.53,854.93},{1,4359.38,-3932.29,946.72},{1,4577.65,-4610.45,891.68},{1,4354.34,-4467.95,899.2},{1,4793.2,-4344.82,896.24},{1,4523.42,-4026.22,936.36},{1,4757.4,-4648.85,876.66},{1,4260.99,-4047.13,934.21},{1,4588.74,-4460.17,883.88},{1,4447.12,-4346.33,901.55},{1,4576.96,-4742.38,884.5},{1,4768.45,-4216.32,897.62},{1,4872.02,-4495.88,890.24},{1,4334.21,-4367.93,900.77},{1,4837.38,-4586.33,861.42},{1,4783.66,-4833.72,880.18},{1,4520.09,-4108.89,934.93},{1,4410.59,-4523.87,901.26},{1,4756.88,-4412.52,894.11},{1,4421.87,-4439.98,900.04},{1,4517.34,-4328.33,909.56},{1,4908.41,-4558.28,857.96},{1,4734.27,-4307.8,897.29},{1,4575.75,-4676.58,881.16},{1,4323.97,-4037.87,936.67},{1,4781.61,-4272.84,892.43},{1,4741.53,-4874.94,882.01},{1,4564.2,-4510.07,886.45}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=18606,kind="item",names={enUS="Alliance Battle Standard"},flags=0,spawns={[[{449,-3.69,15.15,-0.17}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=18607,kind="item",names={enUS="Horde Battle Standard"},flags=0,spawns={[[{450,256.49,99.4,25.8}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

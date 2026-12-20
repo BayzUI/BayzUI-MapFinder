@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7621,kind="quest",names={enUS="A Warning"},flags=0,spawns={[[{0,3325.02,-2996.8,164.45},{0,3325.02,-2996.8,164.45}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7622,kind="quest",names={enUS="The Balance of Light and Shadow"},flags=0,spawns={[[{0,3325.02,-2996.8,164.45},{0,3325.02,-2996.8,164.45}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7623,kind="quest",names={enUS="Lord Banehollow"},flags=0,spawns={[[{0,-7648.77,-630.92,200.58},{1,5430.72,-424.11,272.62}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=8635,kind="quest",names={enUS="S
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=8636,kind="quest",names={enUS="Rumblerock the Elder"},flags=0,spawns={[[{0,-7955.99,-2701.6,190.63},{0,-7955.99,-2701.6,190.63}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=8637,kind="quest",names={enUS="Deathdealer's Boots"},flags=0,spawns={[[{531,-8500.15,1937.38,135.75},{531,-8500.15,1937.38,135.75}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=8638,kind="quest",names={enUS="Deathdealer's Vest"},flags=0,spawns={[[{531,-8499.58,1933.64,135.71},{531,-8499.58,1933.64,135.71}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

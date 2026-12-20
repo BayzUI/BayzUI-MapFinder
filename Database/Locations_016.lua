@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=4680,kind="npc",names={enUS="Doomwarder Captain"},flags=0,spawns={[[{1,-2075.86,1913.09,68.22},{1,-2063.22,1871.55,69.4},{1,-2043.25,1943.66,72.35},{1,-2051.81,1904.82,70.48},{1,-2001.41,1920.69,69.21}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=4681,kind="npc",names={enUS="Mage Hunter"},flags=0,spawns={[[{1,-1811.03,1676.13,61.47},{1,-1735.42,1693.75,61.7},{1,-1877.15,1686.21,62.13},{1,-1812.51,1614.18,61.39},{1,-1852.27,1824.36,62.48},{1,-1877.28,1727.31,65.38},{1,-1729.74,1721.32,67.77},{1,-1921.7,1836.93,66.63}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=4682,kind="npc",names={enUS="Nether Sister"},flags=0,spawns={[[{1,-2100.22,1868.85,66.87},{1,-1903.2,1789.22,67.95},{1,-1893.02,1798.69,67.93},{1,-1850.16,1778.95,68.03}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=5725,kind="npc",names={enUS="Dea
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=5731,kind="npc",names={enUS="Apothecary Vallia"},flags=0,spawns={[[{0,1481.33,308.52,-61.19}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=5732,kind="npc",names={enUS="Apothecary Katrina"},flags=0,spawns={[[{0,1550.35,370.31,-62.1}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=5733,kind="npc",names={enUS="Apothecary Lycanus"},flags=0,spawns={[[{0,1453.95,351.29,-62.1}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

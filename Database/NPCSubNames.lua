@@ -1,4 +1,5 @@
-BayzUIMapFinderSubNames = BayzUIMapFinderSubNames or {}
+local _subRaw = [===[
+local BayzUIMapFinderSubNames = ...
 BayzUIMapFinderSubNames[1]="Visual"
 BayzUIMapFinderSubNames[19]="NPC"
 BayzUIMapFinderSubNames[54]="Weaponsmith"
@@ -2490,3 +2491,25 @@ BayzUIMapFinderSubNames[17078]="Cool Guy"
 BayzUIMapFinderSubNames[17209]="Spectral Gryphon Master"
 BayzUIMapFinderSubNames[17249]="The Black Flame"
 BayzUIMapFinderSubNames[17598]="Ammunition Vendor"
+]===]
+local _subLoaded = false
+local function loadSubNames(target)
+  if _subLoaded then return end
+  _subLoaded = true
+  local src = _subRaw
+  _subRaw = nil
+  setmetatable(target, nil)
+  local fn = loadstring and src and loadstring(src, "BayzUI-MapFinder:NPCSubNames")
+  if fn then fn(target) end
+end
+BayzUIMapFinderSubNames = BayzUIMapFinderSubNames or {}
+setmetatable(BayzUIMapFinderSubNames, {
+  __index = function(self, k)
+    loadSubNames(self)
+    return rawget(self, k)
+  end,
+  __newindex = function(self, k, v)
+    loadSubNames(self)
+    rawset(self, k, v)
+  end,
+})

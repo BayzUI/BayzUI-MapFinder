@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=2385,kind="npc",names={enUS="Feral Mountain Lion"},flags=0,spawns={[[{0,-1157.18,-1016.31,52.89},{0,-1123.78,-937.33,60.35},{0,-1077.51,-1009.13,55.4},{0,-1016.44,-1012.79,42.5},{0,-1206.92,-1055.9,42.64},{0,-1072.53,-910.57,47.15},{0,-1325.3,-1108.3,33.11},{0,-865.34,-778.99,17.3},{0,-805.9,-820.65,19.01},{0,-881.77,-747.65,12.65},{0,-847.33,-858.31,22.21},{0,-1180.64,-1053.61,45.46},{0,-666.1,-775.35,14.29},{0,-1026.26,-889.8,36.78},{0,-1050.34,-1184.69,50.78},{0,-686.35,-884.8,25.97},{0,-785.94,-806.04,17.26},{0,-1049.88,-968.22,48.86}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=2386,kind="npc",names={enUS="Southshore Guard"},flags=0,spawns={[[{0,-883.76,-454.06,10.68},{0,-824.23,-593.46,14.71},{0,-807.07,-453.12,16.91},{0,-801.28,-482.33,17.41},{0,-670.17,-432.39,66.73},{0,-869.17,-513.7,11.72},{0,-842.24,-636.95,15.25},{0,-889.39,-580.6,7.18},{0,-926.25,-518.47,6.88},{0,-840.33,-501.81,14.94},{0,-876.76,-492.69,12.45},{0,-645.25,-520.77,30.44},{0,-798.24,-599.04,15.28},{0,-726.34,-489.61,25.64},{0,-678.19,-424.03,31.64},{0,-698.48,-430.69,31.63},{0,-664.52,-443.82,31.56},{0,-713.95,-429.51,26.6},{0,-691.71,-605.51,27.92},{0,-774.11,-530.46,20.59},{0,-720.24,-525.48,23.8},{0,-891.07,-540.26,6.87},{0,-677.25,-593.36,29.31},{0,-797.66,-511.62,18.72},{0,-844.16,-537.49,12.37},{0,-687.31,-545.26,27.92},{0,-756.03,-658.9,15.28},{0,-814.12,-689.84,7.84},{0,-781.15,-583.32,16.38},{0,-747.55,-684.58,11.9}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=2387,kind="npc",names={enUS="Hillsbrad Councilman"},flags=0,spawns={[[{0,-447.45,119.86,57.0},{0,-477.31,101.97,56.97},{0,-590.25,30.45,47.98},{0,-529.08,98.85,56.9},{0,-520.28,123.66,59.14},{0,-515.05,102.41,58.24},{0,-499.49,100.49,59.06},{0,-505.13,40.79,51.1},{0,-472.14,129.12,56.97}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=3136,kind="npc",names={enUS="Cla
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=3137,kind="npc",names={enUS="Matt Johnson"},flags=17,spawns={[[{0,-10609.8,-1166.02,27.11}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=3138,kind="npc",names={enUS="Scott Carevin"},flags=4,spawns={[[{0,-10593.3,-1214.02,28.58}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=3139,kind="npc",names={enUS="Gar'Thok"},flags=3,spawns={[[{1,274.99,-4709.3,17.57}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

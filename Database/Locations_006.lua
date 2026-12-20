@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=13064,kind="item",names={enUS="Jaina's Firestarter"},flags=0,spawns={[[{1,-5293.12,-1811.42,-55.61},{1,-5543.27,-2572.61,-57.17},{1,-5501.18,-3283.62,-36.87},{1,-5099.89,-1391.94,-51.99}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=13065,kind="item",names={enUS="Wand of Allistarj"},flags=0,spawns={[[{1,-5750.83,-3489.55,-57.25},{1,-6114.33,-3942.42,-58.62},{1,-6573.5,-3653.97,-58.62},{1,-6256.02,-3553.3,-58.62}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=13066,kind="item",names={enUS="Wyrmslayer Spaulders"},flags=0,spawns={[[{1,-7241.36,1680.44,-66.17},{1,-8005.92,628.18,-44.66},{1,-6393.32,1047.05,-50.88},{1,-5750.83,-3489.55,-57.25},{1,-6114.33,-3942.42,-58.62},{1,-6573.5,-3653.97,-58.62},{1,-6256.02,-3553.3,-58.62}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=16562,kind="item",names={enUS="W
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=16563,kind="item",names={enUS="Warlord's Leather Breastplate"},flags=0,spawns={[[{450,261.77,86.28,25.8}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=16564,kind="item",names={enUS="General's Leather Legguards"},flags=0,spawns={[[{450,261.77,86.28,25.8}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=16565,kind="item",names={enUS="Warlord's Chain Chestpiece"},flags=0,spawns={[[{450,261.77,86.28,25.8}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

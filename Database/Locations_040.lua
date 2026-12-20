@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=5128,kind="quest",names={enUS="Words of the High Chief"},flags=0,spawns={[[{1,6395.57,-2536.75,541.55},{1,3999.43,-1298.66,254.26}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=5141,kind="quest",names={enUS="Dragonscale Leatherworking"},flags=0,spawns={[[{1,3129.73,-5183.02,138.34},{1,3129.73,-5183.02,138.34}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=5142,kind="quest",names={enUS="Little Pamela"},flags=0,spawns={[[{0,1114.2,-1697.44,67.59},{0,1456.32,-3596.44,86.96}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7601,kind="quest",names={enUS="W
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7602,kind="quest",names={enUS="Flawless Fel Essence"},flags=0,spawns={[[{1,5408.42,-747.09,348.03},{1,5408.42,-747.09,348.03}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7603,kind="quest",names={enUS="Kroshius' Infernal Core"},flags=2,spawns={[[{1,5408.42,-747.09,348.03},{1,5405.92,-747.87,348.28}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7604,kind="quest",names={enUS="A Binding Contract"},flags=1,spawns={[[{230,912.52,-185.86,-43.62}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

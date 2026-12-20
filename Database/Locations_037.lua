@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=517,kind="quest",names={enUS="Elixir of Agony"},flags=0,spawns={[[{0,-6.6,-899.44,57.63},{0,-6.6,-899.44,57.63}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=518,kind="quest",names={enUS="The Crown of Will"},flags=0,spawns={[[{0,-40.45,-937.46,54.36},{0,-40.45,-937.46,54.36}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=519,kind="quest",names={enUS="The Crown of Will"},flags=0,spawns={[[{0,-40.45,-937.46,54.36},{0,-40.45,-937.46,54.36}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=1182,kind="quest",names={enUS="G
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=1183,kind="quest",names={enUS="Goblin Sponsorship"},flags=0,spawns={[[{0,-14439.0,483.48,28.93},{1,-6192.6,-3961.18,-58.67}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=1184,kind="quest",names={enUS="Parts of the Swarm"},flags=0,spawns={[[{1,-389.28,-2552.14,98.99},{1,1953.59,-4735.77,48.51}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=1185,kind="quest",names={enUS="Under the Chitin Was..."},flags=0,spawns={[[{1,7943.56,-2417.24,494.06},{1,7943.56,-2417.24,494.06}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

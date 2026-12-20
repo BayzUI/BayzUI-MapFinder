@@ -42,8 +42,12 @@ function EntitySearchEngine.resolveLocalizedEntityName(e, locale)
     if translationMap and e.id and translationMap[loc] and translationMap[loc][e.kind] and translationMap[loc][e.kind][e.id] then
         return translationMap[loc][e.kind][e.id]
     end
-    if e.names and e.names[loc] and e.names[loc] ~= "" then
-        return e.names[loc]
+    local rawNames = rawget(e, "names")
+    local rawEn = ns.EntryEnglishName and ns.EntryEnglishName(e) or rawget(e, 3)
+    if type(rawNames) == "table" and rawNames[loc] and rawNames[loc] ~= "" then
+        return rawNames[loc]
+    elseif loc == "enUS" and type(rawEn) == "string" and rawEn ~= "" then
+        return rawEn
     end
     local clientLoc = (GetLocale and GetLocale()) or "enUS"
     if clientLoc == "esMX" then clientLoc = "esES" elseif clientLoc == "enGB" then clientLoc = "enUS" end
@@ -68,11 +72,12 @@ function EntitySearchEngine.resolveLocalizedEntityName(e, locale)
             if e._clientNpcName then return e._clientNpcName end
         end
     end
-    if e.names then
-        if e.names[clientLoc] and e.names[clientLoc] ~= "" then return e.names[clientLoc] end
-        if e.names.koKR and loc == "koKR" and e.names.koKR ~= "" then return e.names.koKR end
-        if e.names.enUS and e.names.enUS ~= "" then return e.names.enUS end
+    if type(rawNames) == "table" then
+        if rawNames[clientLoc] and rawNames[clientLoc] ~= "" then return rawNames[clientLoc] end
+        if rawNames.koKR and loc == "koKR" and rawNames.koKR ~= "" then return rawNames.koKR end
+        if rawNames.enUS and rawNames.enUS ~= "" then return rawNames.enUS end
     end
+    if type(rawEn) == "string" and rawEn ~= "" then return rawEn end
     if e.kind == "item" and e.id and C_Item and C_Item.GetItemNameByID then
         local nodeEntry = C_Item.GetItemNameByID(e.id)
         if nodeEntry and nodeEntry ~= "" then return nodeEntry end
@@ -393,10 +398,14 @@ function EntitySearchEngine.compileEntitySearchCorpus(e)
     end
     local parts = {}
     if e.id then parts[#parts + 1] = tostring(e.id) end
-    if e.names then
-        for _, entryValue in pairs(e.names) do
+    local rawNames = rawget(e, "names")
+    if type(rawNames) == "table" then
+        for _, entryValue in pairs(rawNames) do
             if entryValue and entryValue ~= "" then parts[#parts + 1] = lower(entryValue) end
         end
+    else
+        local rawEn = ns.EntryEnglishName and ns.EntryEnglishName(e) or rawget(e, 3)
+        if type(rawEn) == "string" and rawEn ~= "" then parts[#parts + 1] = lower(rawEn) end
     end
     if e.subnames then
         for _, entryValue in pairs(e.subnames) do
@@ -756,8 +765,8 @@ local function questTableSpots(row, byKey, out, seen)
     if cont and x and y then
         spots = { { cont, x, y, 0 } }
     else
-
-        local e = byKey[tostring(row[1]) .. ":" .. tostring(row[2])]
+        local bucket = byKey[row[1]]
+        local e = bucket and bucket[row[2]]
         spots = e and e.spawns or {}
     end
     for _, sp in ipairs(spots) do
@@ -822,20 +831,52 @@ local function isEntityAllowed(e)
     if (kind == "quest" or kind == "item") and not isIdAllowed(kind, e.id) then
         return false
     end
-    local spawns = e.spawns
-    if type(spawns) == "table" and #spawns > 0 then
-        local anyOpen = false
-        for i = 1, #spawns do
-            local sp = spawns[i]
-            if type(sp) == "table" then
-                local mapID = sp[1]
-                if type(mapID) ~= "number" or mapID <= 0 or not isClosedMap(mapID) then
-                    anyOpen = true
-                    break
+    local rawSp = rawget(e, "spawns")
+    if type(rawSp) == "table" then
+        if #rawSp > 0 then
+            local anyOpen = false
+            for i = 1, #rawSp do
+                local sp = rawSp[i]
+                if type(sp) == "table" then
+                    local mapID = sp[1]
+                    if type(mapID) ~= "number" or mapID <= 0 or not isClosedMap(mapID) then
+                        anyOpen = true
+                        break
+                    end
                 end
             end
+            if not anyOpen then return false end
         end
-        if not anyOpen then return false end
+    else
+        if ns.IsEntrySpawnsOpen then
+            if not ns.IsEntrySpawnsOpen(e, isClosedMap) then return false end
+        else
+            local pk = ns.EntryPackedSpawns and ns.EntryPackedSpawns(e) or rawget(e, "packedSpawns")
+            if type(pk) == "string" and pk ~= "" then
+                local b2, b3 = string.byte(pk, 2, 3)
+                if b3 == 44 and (b2 == 48 or (b2 == 49 and not isClosedMap(1))) then
+                    return true
+                end
+                local anyOpen, anyPoint = false, false
+                local pos, len = 1, #pk
+                while pos <= len do
+                    local open = string.find(pk, "{", pos, true)
+                    if not open then break end
+                    local comma = string.find(pk, ",", open + 1, true)
+                    if not comma then break end
+                    anyPoint = true
+                    local mapID = tonumber(string.sub(pk, open + 1, comma - 1))
+                    if type(mapID) ~= "number" or mapID <= 0 or not isClosedMap(mapID) then
+                        anyOpen = true
+                        break
+                    end
+                    local close = string.find(pk, "}", comma + 1, true)
+                    if not close then break end
+                    pos = close + 1
+                end
+                if anyPoint and not anyOpen then return false end
+            end
+        end
     end
     return true
 end
@@ -884,7 +925,9 @@ function EntitySearchEngine.acquireCategoryEntityPool(cat)
             item = {},
         }
         local visitedMap = {}
-        local haveQuest, byKey = {}, {}
+        local idx = ns.EntityIndex and ns.EntityIndex()
+        local haveQuest = {}
+        local byKey = idx or { npc = {}, object = {} }
 
         for _, e in ipairs(BayzUIMapFinderData or {}) do
             if e and not visitedMap[e] then
@@ -892,8 +935,9 @@ function EntitySearchEngine.acquireCategoryEntityPool(cat)
                 local entryKey = e.kind
                 if entryKey == "quest" and e.id then
                     haveQuest[e.id] = true
-                elseif (entryKey == "npc" or entryKey == "object") and e.id and e.spawns then
-                    byKey[entryKey .. ":" .. e.id] = byKey[entryKey .. ":" .. e.id] or e
+                elseif not idx and (entryKey == "npc" or entryKey == "object") and e.id and (ns.HasEntrySpawns and ns.HasEntrySpawns(e) or e.spawns) then
+                    local bucket = byKey[entryKey]
+                    if bucket and not bucket[e.id] then bucket[e.id] = e end
                 end
                 if isEntityAllowed(e) then
                     if entryKey == "npc" then

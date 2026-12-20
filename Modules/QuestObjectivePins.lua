@@ -151,15 +151,35 @@ local function occupiedGrid(mapID)
     local x1, y1 = w1:GetXY()
     if not (x0 and y0 and x1 and y1) or x1 == x0 or y1 == y0 then return false end
     local grid = {}
+    local contPref = "{" .. tostring(cont0) .. ","
+    local contPat = "{" .. tostring(cont0) .. ",([^,]+),([^,]+),[^}]+}"
+    local invY, invX = 1 / (y1 - y0), 1 / (x1 - x0)
+    if ns.EnsureLocations then ns.EnsureLocations() end
+    local getPacked = ns.EntryPackedSpawns
     for _, e in ipairs(_G.BayzUIMapFinderData or {}) do
-        if (e.kind == "npc" or e.kind == "object") and e.spawns then
-            for _, sp in ipairs(e.spawns) do
-                if sp[1] == cont0 and type(sp[2]) == "number" and type(sp[3]) == "number" then
-
-                    local mx = (sp[3] - y0) / (y1 - y0)
-                    local my = (sp[2] - x0) / (x1 - x0)
-                    if mx >= 0 and mx <= 1 and my >= 0 and my <= 1 then
-                        grid[floor(mx * GRID) * GRID + floor(my * GRID)] = true
+        if e.kind == "npc" or e.kind == "object" then
+            local ps = rawget(e, "spawns") == nil and ((getPacked and getPacked(e)) or rawget(e, "packedSpawns")) or nil
+            if type(ps) == "string" then
+                if ps:find(contPref, 1, true) then
+                    for sx, sy in ps:gmatch(contPat) do
+                        local nx, ny = tonumber(sx), tonumber(sy)
+                        if nx and ny then
+                            local mx = (ny - y0) * invY
+                            local my = (nx - x0) * invX
+                            if mx >= 0 and mx <= 1 and my >= 0 and my <= 1 then
+                                grid[floor(mx * GRID) * GRID + floor(my * GRID)] = true
+                            end
+                        end
+                    end
+                end
+            elseif type(e.spawns) == "table" then
+                for _, sp in ipairs(e.spawns) do
+                    if sp[1] == cont0 and type(sp[2]) == "number" and type(sp[3]) == "number" then
+                        local mx = (sp[3] - y0) * invY
+                        local my = (sp[2] - x0) * invX
+                        if mx >= 0 and mx <= 1 and my >= 0 and my <= 1 then
+                            grid[floor(mx * GRID) * GRID + floor(my * GRID)] = true
+                        end
                     end
                 end
             end
@@ -222,16 +242,22 @@ end
 
 function QuestObjectivePins.buildNameIndex()
     if nameIndex then return end
+    if ns.EnsureLocations then ns.EnsureLocations() end
     nameIndex = { npc = {}, object = {} }
     local loc = clientLocale()
     local translations = _G.BayzUIMapFinderTranslations
     local locTable = type(translations) == "table" and translations[loc] or nil
+    local hasSpawns = ns.HasEntrySpawns
     for _, e in ipairs(_G.BayzUIMapFinderData or {}) do
         local kind = e.kind
-        if (kind == "npc" or kind == "object") and e.id and type(e.spawns) == "table" and #e.spawns > 0 then
-            if e.names then
-                addName(kind, e.names.enUS, e)
-                if loc ~= "enUS" then addName(kind, e.names[loc], e) end
+        if (kind == "npc" or kind == "object") and e.id and (hasSpawns and hasSpawns(e) or (type(e.spawns) == "table" and #e.spawns > 0)) then
+            local rawNames = rawget(e, "names")
+            if type(rawNames) == "table" then
+                addName(kind, rawNames.enUS, e)
+                if loc ~= "enUS" then addName(kind, rawNames[loc], e) end
+            else
+                local en = ns.EntryEnglishName and ns.EntryEnglishName(e) or rawget(e, 3)
+                if type(en) == "string" then addName(kind, en, e) end
             end
             local kt = locTable and locTable[kind]
             if kt and kt[e.id] then addName(kind, kt[e.id], e) end

@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=12425,kind="npc",names={enUS="Flint Shadowmore"},flags=2,spawns={[[{0,944.16,-1458.45,62.65}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=12427,kind="npc",names={enUS="Mountaineer Dolf"},flags=0,spawns={[[{0,-5668.69,-454.09,394.47}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=12428,kind="npc",names={enUS="Deathguard Kel"},flags=0,spawns={[[{0,2436.81,359.07,33.35}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=14880,kind="npc",names={enUS="Ra
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=14881,kind="npc",names={enUS="Spider"},flags=0,spawns={[[{309,-12312.2,-1620.22,130.89},{309,-12312.3,-1653.33,130.38},{309,-12346.2,-1656.72,130.45},{309,-12322.5,-1590.89,132.51},{309,-12290.1,-1656.85,130.76},{309,-12346.6,-1619.19,130.76},{533,3287.81,-3450.87,287.08},{533,3337.11,-3490.32,287.09},{533,3127.2,-3552.16,287.08},{533,3074.22,-3555.82,287.08},{533,3158.75,-3486.43,287.08},{533,3164.67,-3498.03,300.92},{533,3362.31,-3684.58,259.07},{533,3087.85,-3521.07,287.08},{533,2956.81,-3173.99,285.59},{533,3294.54,-3489.41,287.08},{533,3368.19,-3635.1,259.08},{533,3198.91,-3614.88,280.31},{533,3179.61,-3629.73,280.3},{533,2769.76,-3180.84,300.03},{533,3200.08,-3463.78,300.8},{533,3313.28,-3671.11,281.97},{533,3219.68,-3789.26,273.91},{533,3162.43,-3789.12,273.95},{533,2941.87,-3346.26,318.11},{533,3185.17,-3792.45,273.95},{533,2911.67,-3570.2,304.35},{533,3384.41,-3651.55,282.51},{533,3034.9,-3470.6,298.22},{533,3226.91,-3686.06,300.9}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=14882,kind="npc",names={enUS="Atal'ai Mistress"},flags=0,spawns={[[{309,-11570.9,-1312.87,79.79},{309,-11571.4,-1315.42,79.45},{309,-11571.1,-1308.7,79.17},{309,-11614.3,-1274.23,79.84},{309,-11613.4,-1278.93,79.84},{309,-11615.8,-1282.03,79.66},{309,-11612.9,-1281.33,79.82},{309,-11545.2,-1246.18,78.29},{309,-11607.3,-1230.79,79.77},{309,-11600.2,-1226.37,79.17},{309,-11598.3,-1223.17,79.28},{309,-11608.9,-1233.39,80.08},{309,-11627.2,-1332.83,79.33},{309,-11625.2,-1335.64,79.59},{309,-11532.0,-1270.02,79.11},{309,-11532.0,-1282.05,79.07},{309,-11525.6,-1270.86,79.57},{309,-11525.4,-1281.18,79.63}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=14883,kind="npc",names={enUS="Voodoo Slave"},flags=0,spawns={[[{309,-11571.5,-1319.05,78.52},{309,-11572.7,-1311.45,79.83},{309,-11573.0,-1313.94,79.9},{309,-11611.5,-1277.22,79.76},{309,-11614.4,-1283.81,79.68},{309,-11605.9,-1232.2,79.57},{309,-11603.5,-1231.54,79.22},{309,-11534.2,-1269.71,78.65},{309,-11534.8,-1282.44,78.73}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

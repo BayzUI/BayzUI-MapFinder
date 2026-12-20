@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=20087,kind="item",names={enUS="Wavethrasher Scales"},flags=0,spawns={[[{1,4941.68,-7545.11,1.99},{1,2173.68,-5616.82,-8.05},{1,2509.59,-7373.97,-43.77},{1,3912.13,-6024.27,-8.5},{1,5006.79,-6217.88,-17.09},{1,4049.69,-7887.56,-12.47},{1,2046.2,-6538.11,-10.06},{1,3014.37,-6005.1,-10.36},{1,4220.84,-6714.37,-10.35},{1,2872.29,-6784.97,-6.4},{1,4353.69,-7516.73,10.9},{1,2431.81,-6695.42,14.09},{1,2156.03,-7215.78,-27.12},{1,4583.56,-7821.72,-12.73},{1,2122.9,-6211.89,-6.28},{1,2404.85,-6377.31,6.5},{1,2791.59,-7224.96,-13.59},{1,2123.4,-5942.28,-16.82},{1,4257.33,-7749.56,14.58},{1,4811.55,-7749.29,-12.08},{1,2345.23,-7252.42,-26.45},{1,4446.82,-7684.65,34.63},{1,2918.68,-6613.63,-11.58},{1,2176.54,-6356.75,-7.32},{1,2648.52,-7319.07,-26.31},{1,2917.09,-6109.86,2.21},{1,4242.64,-7887.19,-9.55},{1,2237.23,-7337.98,-35.77},{1,2273.9,-7138.23,-13.8},{1,5058.16,-7550.65,-17.95}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=20088,kind="item",names={enUS="Highlander's Chain Girdle"},flags=0,spawns={[[{0,-1218.48,-2521.56,21.92}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=20089,kind="item",names={enUS="Highlander's Chain Girdle"},flags=0,spawns={[[{0,-1218.48,-2521.56,21.92}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=22720,kind="item",names={enUS="Z
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=22721,kind="item",names={enUS="Band of Servitude"},flags=0,spawns={[[{309,-12029.8,-1707.93,39.41},{309,-11700.8,-1998.94,62.42},{309,-12326.5,-1577.11,133.59},{309,-12291.9,-1380.08,144.9}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=22722,kind="item",names={enUS="Seal of the Gurubashi Berserker"},flags=0,spawns={[[{309,-12029.8,-1707.93,39.41},{309,-11700.8,-1998.94,62.42},{309,-12326.5,-1577.11,133.59},{309,-12291.9,-1380.08,144.9}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=22726,kind="item",names={enUS="Splinter of Atiesh"},flags=0,spawns={[[{533,3508.02,-2931.33,303.01},{533,3253.28,-3310.71,292.68},{533,3283.09,-3156.96,297.79},{533,2795.29,-3708.85,276.56},{533,3503.04,-3919.22,297.6},{533,3353.25,-3620.1,261.08},{533,2677.99,-3485.05,261.29},{533,3316.47,-3476.23,287.26},{533,2909.43,-3999.46,274.28},{533,3308.46,-3232.08,294.24},{533,2642.2,-3388.39,285.6},{533,2755.56,-3098.04,267.86},{533,2516.59,-2946.82,245.55}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

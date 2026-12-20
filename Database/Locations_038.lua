@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=1186,kind="quest",names={enUS="The Eighteenth Pilot"},flags=0,spawns={[[{1,-6192.6,-3961.18,-58.67},{1,-6198.75,-3967.77,-58.67}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=1187,kind="quest",names={enUS="Razzeric's Tweaking"},flags=0,spawns={[[{1,-6198.75,-3967.77,-58.67},{1,-6198.75,-3967.77,-58.67}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=1188,kind="quest",names={enUS="Safety First"},flags=0,spawns={[[{1,-6198.75,-3967.77,-58.67},{1,-7128.14,-3735.07,8.44}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=2962,kind="quest",names={enUS="T
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=2963,kind="quest",names={enUS="Portents of Uldum"},flags=0,spawns={[[{0,-4667.12,-1266.46,503.46},{0,-4631.63,-1326.66,503.46}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=2964,kind="quest",names={enUS="A Future Task"},flags=0,spawns={[[{0,-4631.63,-1326.66,503.46},{0,-4667.12,-1266.46,503.46}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=2965,kind="quest",names={enUS="Portents of Uldum"},flags=0,spawns={[[{1,-1176.12,157.62,134.81},{1,-1069.95,-272.89,159.11}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

@@ -222,7 +222,7 @@ end
 
 function ServiceNpcPins.classify(e)
     if type(e) ~= "table" or not e.id then return nil end
-    local name = e.names and e.names.enUS or ""
+    local name = (ns.EntryEnglishName and ns.EntryEnglishName(e)) or (e.names and e.names.enUS) or ""
     if e.kind == "object" then
         if name == "Mailbox" then return "mailbox" end
         local tr = _G.BayzUIMapFinderTranslations
@@ -296,14 +296,23 @@ function ServiceNpcPins.classify(e)
     return nil
 end
 
-local serviceList
+local serviceList, serviceListSource, serviceListCount
 local mapCache = {}
 
 function ServiceNpcPins.buildServiceList()
-    if serviceList then return serviceList end
+    if ns.EnsureLocations then ns.EnsureLocations() end
+    local data = _G.BayzUIMapFinderData
+    local count = type(data) == "table" and #data or 0
+    if serviceList and serviceListSource == data and serviceListCount == count then
+        return serviceList
+    end
     serviceList = {}
-    for _, e in ipairs(_G.BayzUIMapFinderData or {}) do
-        if (e.kind == "npc" or e.kind == "object") and type(e.spawns) == "table" and e.spawns[1] then
+    serviceListSource = data
+    serviceListCount = count
+    mapCache = {}
+    local hasSpawns = ns.HasEntrySpawns
+    for _, e in ipairs(data or {}) do
+        if (e.kind == "npc" or e.kind == "object") and (hasSpawns and hasSpawns(e) or (type(e.spawns) == "table" and e.spawns[1])) then
             local ok, typeKey, detail = pcall(ServiceNpcPins.classify, e)
             if ok and typeKey then
                 serviceList[#serviceList + 1] = { entry = e, typeKey = typeKey, detail = detail }
@@ -496,6 +505,11 @@ local function obtainPin(index)
             mark.remember(sp)
         elseif ns.ApplyWaypointForSpawn then
             ns.ApplyWaypointForSpawn(sp, text or "")
+        elseif ns.PlanSmartRoute and ns.ProjectSpawnToWorldMapCoords and (not ns.DB or ns.DB.autoWaypoint ~= false) then
+            local okP, mID, mx, my = pcall(ns.ProjectSpawnToWorldMapCoords, sp, nil)
+            if okP and mID and mx and my then
+                pcall(ns.PlanSmartRoute, mID, mx, my, text or "")
+            end
         end
     end)
     if ns.PassMapRightClicks then ns.PassMapRightClicks(pin) end
@@ -709,12 +723,17 @@ local function readSkills()
 end
 
 local spotsByContinent
+local spotsRev = 0
 local SHARED_SAME = 10
+
+local function gridKey(bx, by)
+    return (bx + 512) * 1024 + (by + 512)
+end
 
 local function addSpot(continent, x, y, spot)
     local grid = spotsByContinent[continent]
     if not grid then grid = {}; spotsByContinent[continent] = grid end
-    local key = math.floor(x / BUCKET) .. ":" .. math.floor(y / BUCKET)
+    local key = gridKey(math.floor(x / BUCKET), math.floor(y / BUCKET))
     local cell = grid[key]
     if not cell then cell = {}; grid[key] = cell end
     cell[#cell + 1] = spot
@@ -726,7 +745,7 @@ local function knownNear(continent, x, y)
     local bx, by = math.floor(x / BUCKET), math.floor(y / BUCKET)
     for dx = -1, 1 do
         for dy = -1, 1 do
-            local cell = grid[(bx + dx) .. ":" .. (by + dy)]
+            local cell = grid[gridKey(bx + dx, by + dy)]
             if cell then
                 for _, s in ipairs(cell) do
                     local ex, ey = s.spawn[2] - x, s.spawn[3] - y
@@ -740,26 +759,30 @@ end
 
 local function buildSpots()
     if spotsByContinent then return end
+    if ns.EnsureLocations then ns.EnsureLocations() end
     spotsByContinent = {}
+    spotsRev = spotsRev + 1
     local herbs, ores = ns.HERB_SKILL_BY_OBJECT or {}, ns.MINE_SKILL_BY_OBJECT or {}
     local entryByID = {}
 
     local sharedOn = bzMapOn(true)
     for _, e in ipairs(_G.BayzUIMapFinderData or {}) do
-        if e.kind == "object" and e.id and type(e.spawns) == "table" then
+        if e.kind == "object" and e.id then
             local kind, need
             if herbs[e.id] then kind, need = "herb", herbs[e.id]
             elseif ores[e.id] then kind, need = "ore", ores[e.id] end
             if kind then
-                entryByID[e.id] = entryByID[e.id] or e
                 local spawns = e.spawns
                 if not sharedOn and type(e.dataSpawns) == "table" then spawns = e.dataSpawns end
-                for _, sp in ipairs(spawns) do
-                    local continent, x, y = sp[1], sp[2], sp[3]
-                    if type(continent) == "number" and continent >= 0 and type(x) == "number" and type(y) == "number" then
+                if type(spawns) == "table" then
+                    entryByID[e.id] = entryByID[e.id] or e
+                    for _, sp in ipairs(spawns) do
+                        local continent, x, y = sp[1], sp[2], sp[3]
+                        if type(continent) == "number" and continent >= 0 and type(x) == "number" and type(y) == "number" then
 
-                        addSpot(continent, x, y, { kind = kind, need = need, entry = e, spawn = sp,
-                            shared = sp.shared == true or nil })
+                            addSpot(continent, x, y, { kind = kind, need = need, entry = e, spawn = sp,
+                                shared = sp.shared == true or nil })
+                        end
                     end
                 end
             end
@@ -826,14 +849,19 @@ local function buildSpots()
     end
 end
 
+local invalidateMiniCache, syncGatherDriver
+
 function GatherPins.forget()
     spotsByContinent = nil
+    invalidateMiniCache()
 end
 
 if ns.Share and ns.Share.RegisterCallback then
     ns.Share.RegisterCallback("BayzUI-MapFinder-Gather", function(kinds)
         if type(kinds) ~= "table" or not (kinds.gather or kinds.mapMarks) then return end
         spotsByContinent = nil
+        invalidateMiniCache()
+        syncGatherDriver()
         if WorldMapFrame and WorldMapFrame:IsShown() and GatherPins.refresh then pcall(GatherPins.refresh) end
         if kinds.mapMarks and GatherPins.updateMinimap then pcall(GatherPins.updateMinimap) end
     end)
@@ -870,6 +898,9 @@ local function showGatherTooltip(self)
             GameTooltip:AddLine(L.gatherShared or "Gathered here by an BayzUI user", 0.6, 0.8, 1)
             break
         end
+    end
+    if self.liveNote then
+        GameTooltip:AddLine(self.liveNote, 0.38, 0.90, 0.65)
     end
     if self:GetParent() ~= Minimap then
         GameTooltip:AddLine(L.serviceNpcHint or "Click: set waypoint", unpack(Theme.muted))
@@ -948,6 +979,11 @@ local function newGatherPin(parent)
                 mark.remember(sp)
             elseif ns.ApplyWaypointForSpawn then
                 ns.ApplyWaypointForSpawn(sp, name)
+            elseif ns.PlanSmartRoute and ns.ProjectSpawnToWorldMapCoords and (not ns.DB or ns.DB.autoWaypoint ~= false) then
+                local okP, mID, mx, my = pcall(ns.ProjectSpawnToWorldMapCoords, sp, nil)
+                if okP and mID and mx and my then
+                    pcall(ns.PlanSmartRoute, mID, mx, my, name)
+                end
             end
         end)
     end
@@ -987,6 +1023,22 @@ function GatherPins.refresh()
     local merged = {}
     local limit = 10 / cScale
     local baseLevel = canvasFrame:GetFrameLevel() or 10
+    local liveNodes = ns.LiveNodePins and type(ns.LiveNodePins.GetForMap) == "function"
+        and ns.LiveNodePins.GetForMap(mapID) or nil
+    local function nearbyLiveNote(mx, my)
+        if not liveNodes or #liveNodes == 0 then return nil end
+        for i = 1, #liveNodes do
+            local ln = liveNodes[i]
+            local lk = type(ln.kind) == "string" and ln.kind:lower() or ""
+            if lk ~= "f" and lk ~= "fish" then
+                local dx, dy = ln.x - mx, ln.y - my
+                if dx * dx + dy * dy <= 0.025 * 0.025 then
+                    return ns.LiveNodePins.FormatAgeText(ln.age, ln.layer)
+                end
+            end
+        end
+        return nil
+    end
     for _, cell in pairs(grid) do
         for _, spot in ipairs(cell) do
             local x, y = spot.spawn[2], spot.spawn[3]
@@ -998,6 +1050,7 @@ function GatherPins.refresh()
                 local pin = merged[key]
                 if pin then
                     pin.spots[#pin.spots + 1] = spot
+                    if not pin.liveNote then pin.liveNote = nearbyLiveNote(mx, my) end
                     if betterSpot(spot, pin.spots[1]) then
                         pin.spots[#pin.spots] = pin.spots[1]
                         pin.spots[1] = spot
@@ -1010,6 +1063,7 @@ function GatherPins.refresh()
                     pin:SetParent(canvasFrame)
                     pin:SetFrameLevel(baseLevel + 140)
                     pin.spots = { spot }
+                    pin.liveNote = nearbyLiveNote(mx, my)
                     pin.px, pin.py = px, py
                     paintGather(pin, spot, GATHER_MAP_SIZE)
                     pin:SetScale(zoomGrow(cScale) / cScale)
@@ -1038,7 +1092,37 @@ end
 
 local miniPins = {}
 local miniSamePlace = {}
-local function hideMini() for _, pin in ipairs(miniPins) do pin:Hide() end end
+local lastMiniCont, lastMiniPx, lastMiniPy, lastMiniRad, lastMiniRot, lastMiniFace, lastMiniHalfW
+local lastMiniHerb, lastMiniOre, lastMiniHerbOn, lastMiniOreOn, lastMiniRev
+invalidateMiniCache = function()
+    lastMiniCont = nil
+end
+local function hideMini()
+    invalidateMiniCache()
+    for _, pin in ipairs(miniPins) do pin:Hide() end
+end
+
+local gatherDriver = CreateFrame("Frame")
+local gatherElapsed = 0
+local gatherActive = false
+local function gatherOnUpdate(_, elapsed)
+    gatherElapsed = gatherElapsed + (elapsed or 0)
+    if gatherElapsed < 0.2 then return end
+    gatherElapsed = 0
+    pcall(GatherPins.updateMinimap)
+end
+syncGatherDriver = function()
+    local want = (gatherOn() and (skills.herb or skills.ore)) and true or false
+    if want == gatherActive then return end
+    gatherActive = want
+    gatherElapsed = 0
+    if want then
+        gatherDriver:SetScript("OnUpdate", gatherOnUpdate)
+    else
+        gatherDriver:SetScript("OnUpdate", nil)
+        hideMini()
+    end
+end
 
 local function playerWorld()
     if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition and C_Map.GetWorldPosFromMapPos) then return nil end
@@ -1065,6 +1149,7 @@ local function miniRadius()
 end
 
 function GatherPins.updateMinimap()
+    syncGatherDriver()
     if not (Minimap and gatherOn() and (skills.herb or skills.ore)) then hideMini() return end
     if type(IsInInstance) == "function" and IsInInstance() then hideMini() return end
     local continent, px, py = playerWorld()
@@ -1082,11 +1167,27 @@ function GatherPins.updateMinimap()
         facing = type(GetPlayerFacing) == "function" and GetPlayerFacing() or nil
         if type(facing) ~= "number" or isSecret(facing) then hideMini() return end
     end
-    local cf, sf = math.cos(facing), math.sin(facing)
     local halfW = (Minimap:GetWidth() or 0) / 2
     if halfW <= 0 then hideMini() return end
+
+    local pxQ = math.floor(px * 2 + 0.5)
+    local pyQ = math.floor(py * 2 + 0.5)
+    local faceQ = rotate and math.floor(facing * 100 + 0.5) or 0
+    local herbOn, oreOn = kindOn("herb"), kindOn("ore")
+    if continent == lastMiniCont and pxQ == lastMiniPx and pyQ == lastMiniPy
+        and radius == lastMiniRad and rotate == lastMiniRot and faceQ == lastMiniFace
+        and halfW == lastMiniHalfW and skills.herb == lastMiniHerb and skills.ore == lastMiniOre
+        and herbOn == lastMiniHerbOn and oreOn == lastMiniOreOn and spotsRev == lastMiniRev then
+        return
+    end
+    lastMiniCont, lastMiniPx, lastMiniPy = continent, pxQ, pyQ
+    lastMiniRad, lastMiniRot, lastMiniFace, lastMiniHalfW = radius, rotate, faceQ, halfW
+    lastMiniHerb, lastMiniOre, lastMiniHerbOn, lastMiniOreOn, lastMiniRev = skills.herb, skills.ore, herbOn, oreOn, spotsRev
+
+    local cf, sf = math.cos(facing), math.sin(facing)
     local scale = halfW / radius
     local limit = radius * 0.92
+    local limitSq = limit * limit
     local count = 0
 
     local samePlace = miniSamePlace
@@ -1095,40 +1196,50 @@ function GatherPins.updateMinimap()
     local reach = math.ceil(limit / BUCKET)
     for gx = cx - reach, cx + reach do
         for gy = cy - reach, cy + reach do
-            local cell = grid[gx .. ":" .. gy]
+            local cell = grid[gridKey(gx, gy)]
             if cell then
                 for _, spot in ipairs(cell) do
                     if count >= MAX_GATHER_MINI then break end
 
-                    local north, east = spot.spawn[2] - px, py - spot.spawn[3]
-                    local placeKey = spot.kind .. ":" .. math.floor(spot.spawn[2] / 3) .. ":" .. math.floor(spot.spawn[3] / 3)
-                    local same = samePlace[placeKey]
-                    if same and north * north + east * east <= limit * limit and wanted(spot) then
-                        same.spots[#same.spots + 1] = spot
-                        if betterSpot(spot, same.spots[1]) then
-                            same.spots[#same.spots] = same.spots[1]
-                            same.spots[1] = spot
-                            paintGather(same, spot, GATHER_MINI_SIZE)
+                    local sx, sy = spot.spawn[2], spot.spawn[3]
+                    local north, east = sx - px, py - sy
+                    if north * north + east * east <= limitSq and wanted(spot) then
+                        local placeKey = (spot.kind == "herb" and 0 or 1)
+                            + ((math.floor(sx / 3) + 16384) * 32768 + (math.floor(sy / 3) + 16384)) * 2
+                        local same = samePlace[placeKey]
+                        if same then
+                            same.spots[#same.spots + 1] = spot
+                            if betterSpot(spot, same.spots[1]) then
+                                same.spots[#same.spots] = same.spots[1]
+                                same.spots[1] = spot
+                                paintGather(same, spot, GATHER_MINI_SIZE)
+                            end
+                        else
+                            local ex, ny = east, north
+                            if rotate then
+                                ex = east * cf + north * sf
+                                ny = -east * sf + north * cf
+                            end
+                            count = count + 1
+                            local pin = miniPins[count]
+                            if not pin then
+                                pin = newGatherPin(Minimap)
+                                pin:SetFrameLevel((Minimap:GetFrameLevel() or 1) + 4)
+                                miniPins[count] = pin
+                            end
+                            local spotsTbl = pin.spots
+                            if spotsTbl then
+                                for j = 2, #spotsTbl do spotsTbl[j] = nil end
+                                spotsTbl[1] = spot
+                            else
+                                pin.spots = { spot }
+                            end
+                            paintGather(pin, spot, GATHER_MINI_SIZE)
+                            pin:ClearAllPoints()
+                            pin:SetPoint("CENTER", Minimap, "CENTER", ex * scale, ny * scale)
+                            pin:Show()
+                            samePlace[placeKey] = pin
                         end
-                    elseif north * north + east * east <= limit * limit and wanted(spot) then
-                        local ex, ny = east, north
-                        if rotate then
-                            ex = east * cf + north * sf
-                            ny = -east * sf + north * cf
-                        end
-                        count = count + 1
-                        local pin = miniPins[count]
-                        if not pin then
-                            pin = newGatherPin(Minimap)
-                            pin:SetFrameLevel((Minimap:GetFrameLevel() or 1) + 4)
-                            miniPins[count] = pin
-                        end
-                        pin.spots = { spot }
-                        paintGather(pin, spot, GATHER_MINI_SIZE)
-                        pin:ClearAllPoints()
-                        pin:SetPoint("CENTER", Minimap, "CENTER", ex * scale, ny * scale)
-                        pin:Show()
-                        samePlace[placeKey] = pin
                     end
                 end
             end
@@ -1137,19 +1248,13 @@ function GatherPins.updateMinimap()
     for i = count + 1, #miniPins do miniPins[i]:Hide() end
 end
 
-local gatherDriver = CreateFrame("Frame")
-local gatherElapsed = 0
-gatherDriver:SetScript("OnUpdate", function(_, elapsed)
-    gatherElapsed = gatherElapsed + (elapsed or 0)
-    if gatherElapsed < 0.2 then return end
-    gatherElapsed = 0
-    pcall(GatherPins.updateMinimap)
-end)
 for _, event in ipairs({ "PLAYER_LOGIN", "SKILL_LINES_CHANGED", "TRADE_SKILL_LIST_UPDATE", "LEARNED_SPELL_IN_TAB" }) do
     pcall(gatherDriver.RegisterEvent, gatherDriver, event)
 end
 gatherDriver:SetScript("OnEvent", function()
     pcall(readSkills)
+    invalidateMiniCache()
+    syncGatherDriver()
     if WorldMapFrame and WorldMapFrame:IsShown() then pcall(GatherPins.refresh) end
 end)
 
@@ -1224,6 +1329,8 @@ end
 local trackedOnce = false
 helperEvents:SetScript("OnEvent", function(_, event)
     pcall(readSkills)
+    invalidateMiniCache()
+    syncGatherDriver()
     if event == "PLAYER_REGEN_ENABLED" then
 
         pcall(GatherPins.applyInteractIcons)
@@ -1243,11 +1350,618 @@ helperEvents:SetScript("OnEvent", function(_, event)
     end
 end)
 
+local LiveNodePins = {}
+ns.LiveNodePins = LiveNodePins
+
+local LIVE_NODE_MAX_AGE = 1800
+local LIVE_NODE_REPORT_COOLDOWN = 120
+local LIVE_NODE_PIN_SIZE = 15
+local FISH_ICON = "Interface\\Icons\\Trade_Fishing"
+local LIVE_GATHER_COLOR = { 0.96, 0.82, 0.32 }
+local LIVE_FISH_COLOR = { 0.36, 0.86, 0.96 }
+
+local RARE_GATHER_OBJECTS = {
+    [176589] = { kind = "herb", ko = "검은 연꽃", en = "Black Lotus" },
+    [176588] = { kind = "herb", ko = "얼음송이", en = "Icecap" },
+    [176587] = { kind = "herb", ko = "역병초", en = "Plaguebloom" },
+    [176586] = { kind = "herb", ko = "은초롱이", en = "Mountain Silversage" },
+    [176640] = { kind = "herb", ko = "은초롱이", en = "Mountain Silversage" },
+    [180166] = { kind = "herb", ko = "은초롱이", en = "Mountain Silversage" },
+    [176584] = { kind = "herb", ko = "꿈풀", en = "Dreamfoil" },
+    [176639] = { kind = "herb", ko = "꿈풀", en = "Dreamfoil" },
+    [180168] = { kind = "herb", ko = "꿈풀", en = "Dreamfoil" },
+    [175404] = { kind = "ore",  ko = "풍부한 토륨 광맥", en = "Rich Thorium Vein" },
+    [177388] = { kind = "ore",  ko = "풍부한 토륨 광맥", en = "Rich Thorium Vein" },
+    [165658] = { kind = "ore",  ko = "검은무쇠 광맥", en = "Dark Iron Deposit" },
+    [2047]   = { kind = "ore",  ko = "진은 광맥", en = "Truesilver Deposit" },
+    [150081] = { kind = "ore",  ko = "진은 광맥", en = "Truesilver Deposit" },
+    [123309] = { kind = "ore",  ko = "진은 광맥", en = "Truesilver Deposit" },
+    [1734]   = { kind = "ore",  ko = "금 광맥", en = "Gold Vein" },
+    [150080] = { kind = "ore",  ko = "금 광맥", en = "Gold Vein" },
+    [73941]  = { kind = "ore",  ko = "금 광맥", en = "Gold Vein" },
+    [1733]   = { kind = "ore",  ko = "은 광맥", en = "Silver Vein" },
+    [105569] = { kind = "ore",  ko = "은 광맥", en = "Silver Vein" },
+    [2653]   = { kind = "ore",  ko = "은 광맥", en = "Silver Vein" },
+    [73940]  = { kind = "ore",  ko = "은 광맥", en = "Silver Vein" },
+}
+LiveNodePins.RARE_GATHER_OBJECTS = RARE_GATHER_OBJECTS
+
+local liveNodeReportDedupe = {}
+local liveNodePins = {}
+
+local function liveNodeEpoch()
+    if type(GetServerTime) == "function" then
+        local ok, t = pcall(GetServerTime)
+        if ok and type(t) == "number" and not isSecret(t) and t > 0 then return t end
+    end
+    return (type(time) == "function" and time()) or 0
+end
+
+local function liveNodeAgeText(age, layer)
+    local isKo = ns.activeLocale == "koKR"
+    local mins = math.floor(math.max(0, tonumber(age) or 0) / 60)
+    local base
+    if isKo then
+        base = (mins < 1) and "실시간 제보 · 방금" or ("실시간 제보 · " .. mins .. "분 전")
+    else
+        base = (mins < 1) and "Live report · just now" or ("Live report · " .. mins .. "m ago")
+    end
+    if layer and layer > 0 then
+        base = base .. (isKo and (" · 위상 #" .. layer) or (" · Layer #" .. layer))
+    end
+    return base
+end
+LiveNodePins.FormatAgeText = liveNodeAgeText
+
+local function resolveLiveNodeList(mapID)
+    if type(mapID) ~= "number" or isSecret(mapID) then return {} end
+    local share = ns.Share or _G.BayzUI_Share
+    if type(share) ~= "table" or type(share.GetLiveNodes) ~= "function" then return {} end
+    local ok, raw = pcall(share.GetLiveNodes, mapID)
+    if not ok or type(raw) ~= "table" then return {} end
+    local nowTs = liveNodeEpoch()
+    local out = {}
+    for _, n in ipairs(raw) do
+        if type(n) == "table" then
+            local x, y = tonumber(n.x), tonumber(n.y)
+            local seenAt = tonumber(n.seenAt or n.t or n.time or n.at)
+            local age = tonumber(n.age)
+            if not age and seenAt and seenAt > 0 then age = math.max(0, nowTs - seenAt) end
+            if x and y and x >= 0 and x <= 1 and y >= 0 and y <= 1 and age and age >= 0 and age < LIVE_NODE_MAX_AGE then
+                local rawKind = n.kind or n.k or n.type
+                local kind = (type(rawKind) == "string" and rawKind ~= "") and rawKind:lower() or "g"
+                local objID = tonumber(n.id or n.objectID or n.nodeID)
+                local layer = tonumber(n.layer or n.z)
+                out[#out + 1] = {
+                    kind = kind,
+                    id = objID,
+                    mapID = mapID,
+                    x = x,
+                    y = y,
+                    age = age,
+                    layer = (layer and layer > 0) and math.floor(layer) or nil,
+                    name = type(n.name) == "string" and n.name ~= "" and n.name or nil,
+                }
+            end
+        end
+    end
+    return out
+end
+LiveNodePins.GetForMap = resolveLiveNodeList
+
+local function isFishLiveKind(k)
+    local low = type(k) == "string" and k:lower() or ""
+    return low == "f" or low == "fish"
+end
+
+local function liveNodeName(node)
+    local isKo = ns.activeLocale == "koKR"
+    if node.id then
+        local rare = RARE_GATHER_OBJECTS[node.id]
+        if rare then return isKo and rare.ko or rare.en end
+        local idx = ns.EntityIndex and ns.EntityIndex()
+        local entry = idx and idx.object and idx.object[node.id]
+        if entry then
+            local locName = ns.GetLocalizedEntityName and ns.GetLocalizedEntityName(entry)
+            if locName and locName ~= "" then return locName end
+        end
+    end
+    if node.name then return node.name end
+    if isFishLiveKind(node.kind) then
+        return isKo and "낚시 웅덩이" or "Fishing Pool"
+    end
+    return isKo and "희귀 채집물" or "Rare Gather Node"
+end
+
+local function liveNodeIcon(node)
+    if isFishLiveKind(node.kind) then return FISH_ICON end
+    if node.id then
+        local byObject = ns.GATHER_ITEM_BY_OBJECT
+        local itemID = byObject and byObject[node.id]
+        if itemID then
+            local icon = itemIcons[itemID]
+            if not icon then
+                local fn = (C_Item and C_Item.GetItemIconByID) or (type(GetItemIcon) == "function" and GetItemIcon) or nil
+                if fn then
+                    local ok, v = pcall(fn, itemID)
+                    if ok and v and not isSecret(v) and (type(v) == "number" or type(v) == "string") then
+                        icon = v
+                        itemIcons[itemID] = v
+                    end
+                end
+            end
+            if icon then return icon end
+        end
+        local rare = RARE_GATHER_OBJECTS[node.id]
+        if rare and rare.kind == "ore" then return ORE_ICON end
+    end
+    return HERB_ICON
+end
+
+local function showLiveNodeTooltip(self)
+    local node = self.liveNode
+    if not node then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    local isFish = isFishLiveKind(node.kind)
+    local c = isFish and LIVE_FISH_COLOR or LIVE_GATHER_COLOR
+    GameTooltip:SetText(liveNodeName(node), c[1], c[2], c[3])
+    GameTooltip:AddLine(liveNodeAgeText(node.age, node.layer), 0.38, 0.90, 0.65)
+    GameTooltip:AddLine(string.format("%.1f, %.1f", node.x * 100, node.y * 100), unpack(Theme.muted))
+    GameTooltip:AddLine(L.serviceNpcHint or "Click: set waypoint", unpack(Theme.muted))
+    GameTooltip:AddDoubleLine(" ", "BayzUI - Map Finder", 0, 0, 0, 0.5, 0.5, 0.5)
+    GameTooltip:Show()
+    if _G.BayzUITooltipTagSizer and _G.BayzUITooltipTagSizer.Refit then pcall(_G.BayzUITooltipTagSizer.Refit, GameTooltip) end
+end
+
+local function acquireLiveNodePin(parent, index)
+    local pin = liveNodePins[index]
+    if pin then return pin end
+    pin = CreateFrame("Frame", nil, parent)
+    if ns.GamePad and ns.GamePad.MapMark then ns.GamePad.MapMark(pin) end
+    pin.rim = pin:CreateTexture(nil, "BACKGROUND")
+    pin.rim:SetTexture(DISC)
+    pin.rim:SetPoint("CENTER")
+    pin.icon = pin:CreateTexture(nil, "ARTWORK")
+    pin.icon:SetPoint("CENTER")
+    if pin.CreateMaskTexture and pin.icon.AddMaskTexture then
+        local mask = pin:CreateMaskTexture()
+        mask:SetTexture(DISC, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetAllPoints(pin.icon)
+        pin.icon:AddMaskTexture(mask)
+    end
+    pin:EnableMouse(true)
+    setPropagateClicks(pin, false)
+    pin:SetFrameStrata("HIGH")
+    pin:SetScript("OnMouseUp", function(self, button)
+        if button ~= "LeftButton" or not self.liveNode then return end
+        local n = self.liveNode
+        local sp = { -1, n.mapID, n.x, n.y }
+        local name = liveNodeName(n)
+        if ns.ApplyWaypointForSpawn then
+            ns.ApplyWaypointForSpawn(sp, name)
+        end
+    end)
+    pin:SetScript("OnEnter", showLiveNodeTooltip)
+    pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    pin:HookScript("OnEnter", raisePin)
+    pin:HookScript("OnLeave", lowerPin)
+    pin:Hide()
+    liveNodePins[index] = pin
+    return pin
+end
+
+function LiveNodePins.hide()
+    for _, pin in ipairs(liveNodePins) do pin:Hide() end
+end
+
+function LiveNodePins.refresh()
+    LiveNodePins.hide()
+    if not bzMapOn(true) then return end
+    if not (WorldMapFrame and WorldMapFrame:IsShown()) then return end
+    local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+    if not mapID or isSecret(mapID) then return end
+    local list = resolveLiveNodeList(mapID)
+    if #list == 0 then return end
+    local canvasFrame, cw, ch, cScale = canvasMetrics()
+    if not canvasFrame then return end
+    local baseLevel = canvasFrame:GetFrameLevel() or 10
+    for i = 1, math.min(#list, 30) do
+        local node = list[i]
+        local pin = acquireLiveNodePin(canvasFrame, i)
+        local isFish = isFishLiveKind(node.kind)
+        local c = isFish and LIVE_FISH_COLOR or LIVE_GATHER_COLOR
+        pin:SetParent(canvasFrame)
+        pin:SetFrameLevel(baseLevel + 180)
+        pin:SetSize(LIVE_NODE_PIN_SIZE, LIVE_NODE_PIN_SIZE)
+        pin.rim:SetSize(LIVE_NODE_PIN_SIZE + 3, LIVE_NODE_PIN_SIZE + 3)
+        pin.rim:SetVertexColor(c[1], c[2], c[3], 0.95)
+        pin.icon:SetSize(LIVE_NODE_PIN_SIZE - 2, LIVE_NODE_PIN_SIZE - 2)
+        pin.icon:SetTexture(liveNodeIcon(node))
+        pin.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        pin.liveNode = node
+        local px, py = node.x * cw, node.y * ch
+        pin.px, pin.py = px, py
+        pin:SetScale(zoomGrow(cScale) / cScale)
+        pin:ClearAllPoints()
+        pin:SetPoint("CENTER", canvasFrame, "TOPLEFT", px / pin:GetScale(), -py / pin:GetScale())
+        pin:Show()
+    end
+end
+
+function LiveNodePins.rescale()
+    if not (WorldMapFrame and WorldMapFrame:IsShown()) then return end
+    local canvasFrame, _, _, cScale = canvasMetrics()
+    if not canvasFrame then return end
+    for _, pin in ipairs(liveNodePins) do
+        if pin:IsShown() and pin.px then
+            pin:SetScale(zoomGrow(cScale) / cScale)
+            pin:ClearAllPoints()
+            pin:SetPoint("CENTER", canvasFrame, "TOPLEFT", pin.px / pin:GetScale(), -pin.py / pin:GetScale())
+        end
+    end
+end
+
+function LiveNodePins.OnLootOpened()
+    if type(IsInInstance) == "function" and IsInInstance() then return 0 end
+    if type(IsFishingLoot) == "function" and IsFishingLoot() then return 0 end
+    local share = ns.Share or _G.BayzUI_Share
+    if type(share) ~= "table" or type(share.ReportLiveNode) ~= "function" then return 0 end
+    if type(GetNumLootItems) ~= "function" or type(GetLootSourceInfo) ~= "function" then return 0 end
+    local okCount, count = pcall(GetNumLootItems)
+    count = okCount and tonumber(count) or 0
+    if isSecret(count) or count <= 0 then return 0 end
+    local okMap, mapID = pcall(C_Map and C_Map.GetBestMapForUnit, "player")
+    if not okMap or type(mapID) ~= "number" or isSecret(mapID) then return 0 end
+    local okPos, pos = pcall(C_Map and C_Map.GetPlayerMapPosition, mapID, "player")
+    if not okPos or not pos then return 0 end
+    local mx, my = pos.x, pos.y
+    if type(pos.GetXY) == "function" then
+        local okXY, a, b = pcall(pos.GetXY, pos)
+        if okXY then mx, my = a, b end
+    end
+    if type(mx) ~= "number" or type(my) ~= "number" or isSecret(mx) or isSecret(my) then return 0 end
+    local alias = type(ns.GATHER_NODE_ALIAS) == "table" and ns.GATHER_NODE_ALIAS or {}
+    local nowClock = (type(GetTime) == "function" and GetTime()) or 0
+    local reported = 0
+    for slot = 1, math.min(count, 20) do
+        local sources = { pcall(GetLootSourceInfo, slot) }
+        if sources[1] then
+            for i = 2, #sources, 2 do
+                local guid = sources[i]
+                if type(guid) == "string" and not isSecret(guid) then
+                    local kind, _, _, _, zoneUID, objStr = guid:match("^(%a+)%-(%d+)%-(%d+)%-(%d+)%-(%d+)%-(%d+)")
+                    if kind == "GameObject" and objStr then
+                        local z = tonumber(zoneUID)
+                        if z and z > 0 and type(share.SetCurrentLayer) == "function" then
+                            pcall(share.SetCurrentLayer, z)
+                        end
+                        local objID = tonumber(objStr)
+                        objID = objID and (alias[objID] or objID) or nil
+                        if objID and RARE_GATHER_OBJECTS[objID] then
+                            local key = string.format("%d:%d:%d:%d", objID, mapID, math.floor(mx * 100 + 0.5), math.floor(my * 100 + 0.5))
+                            if not liveNodeReportDedupe[key] or (nowClock - liveNodeReportDedupe[key]) >= LIVE_NODE_REPORT_COOLDOWN then
+                                liveNodeReportDedupe[key] = nowClock
+                                pcall(share.ReportLiveNode, "g", objID, mapID, mx, my)
+                                reported = reported + 1
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return reported
+end
+
+local liveLootFrame = CreateFrame("Frame")
+pcall(liveLootFrame.RegisterEvent, liveLootFrame, "LOOT_OPENED")
+liveLootFrame:SetScript("OnEvent", function()
+    pcall(LiveNodePins.OnLootOpened)
+end)
+
+do
+    local share = ns.Share or _G.BayzUI_Share
+    if type(share) == "table" and type(share.RegisterCallback) == "function" then
+        share.RegisterCallback("BayzUI-MapFinder-LiveNodes", function(kinds)
+            if type(kinds) ~= "table" then return end
+            if kinds.liveNode or kinds.nodes or kinds.H or kinds.gather or kinds.mapMarks or kinds.ephemeral then
+                if WorldMapFrame and WorldMapFrame:IsShown() then
+                    pcall(LiveNodePins.refresh)
+                end
+            end
+        end)
+    end
+end
+
 ns.RefreshServiceNpcPins = function()
     ServiceNpcPins.refresh()
     pcall(GatherPins.refresh)
+    pcall(LiveNodePins.refresh)
 end
 ns.RescaleServiceNpcPins = function()
     ServiceNpcPins.rescale()
     pcall(GatherPins.rescale)
+    pcall(LiveNodePins.rescale)
 end
+
+local QUICK_TYPES = {
+    { key = "repair",     lKey = "quickRepair",           tex = "Interface\\Minimap\\Tracking\\Repair",       color = { 0.78, 0.80, 0.86 } },
+    { key = "innkeeper",  lKey = "serviceType_innkeeper", tex = "Interface\\Minimap\\Tracking\\Innkeeper",    color = { 0.98, 0.78, 0.35 } },
+    { key = "mailbox",    lKey = "quickMailbox",          tex = "Interface\\Minimap\\Tracking\\Mailbox",      color = { 0.90, 0.92, 0.98 } },
+    { key = "flight",     lKey = "quickFlight",           tex = "Interface\\Minimap\\Tracking\\FlightMaster", color = { 0.45, 0.90, 0.50 } },
+    { key = "banker",     lKey = "quickBanker",           tex = "Interface\\Minimap\\Tracking\\Banker",       color = { 0.98, 0.86, 0.32 } },
+    { key = "auctioneer", lKey = "quickAuctioneer",       tex = "Interface\\Minimap\\Tracking\\Auctioneer",   color = { 0.95, 0.74, 0.34 } },
+    { key = "trainer",    lKey = "quickTrainer",          tex = "Interface\\Minimap\\Tracking\\Class",        color = { 0.55, 0.78, 1.00 } },
+}
+ServiceNpcPins.QUICK_TYPES = QUICK_TYPES
+ns.QUICK_SERVICE_TYPES = QUICK_TYPES
+
+local QUICK_BY_KEY = {}
+for _, q in ipairs(QUICK_TYPES) do QUICK_BY_KEY[q.key] = q end
+
+local CAPITAL_FACTION = {
+    [1453] = "Alliance", [1455] = "Alliance", [1457] = "Alliance",
+    [1454] = "Horde",    [1456] = "Horde",    [1458] = "Horde",
+}
+
+local PROF_SKILL_LINES = {
+    [171] = "alchemy", [164] = "blacksmithing", [333] = "enchanting", [202] = "engineering",
+    [182] = "herbalism", [165] = "leatherworking", [186] = "mining", [393] = "skinning",
+    [197] = "tailoring", [185] = "cooking", [356] = "fishing", [129] = "firstAid",
+}
+
+local function detectPlayerProfessions()
+    local learned = {}
+    if type(GetProfessions) == "function" and type(GetProfessionInfo) == "function" then
+        local list = { pcall(GetProfessions) }
+        for i = 2, #list do
+            local idx = list[i]
+            if type(idx) == "number" then
+                local ok, _, _, _, _, _, _, skillLine = pcall(GetProfessionInfo, idx)
+                if ok and PROF_SKILL_LINES[skillLine] then
+                    learned[PROF_SKILL_LINES[skillLine]] = true
+                end
+            end
+        end
+    end
+    return learned
+end
+
+local function spawnWorldCoords(sp)
+    if type(sp) ~= "table" then return nil end
+    local panel = ns.EntityExplorerPanel
+    if panel and type(panel.spawnWorldPosition) == "function" then
+        local ok, inst, wx, wy = pcall(panel.spawnWorldPosition, sp)
+        if ok and type(inst) == "number" and type(wx) == "number" and type(wy) == "number" then
+            return inst, wx, wy
+        end
+    end
+    local instID = sp[1]
+    if instID == -1 then
+        local b = ns.ZONE_BOUNDS_BY_ID and ns.ZONE_BOUNDS_BY_ID[sp[2]]
+        if b and b.xMax and type(sp[3]) == "number" and type(sp[4]) == "number" then
+            return b.mapID, b.xMax - sp[4] * (b.xMax - b.xMin), b.yMax - sp[3] * (b.yMax - b.yMin)
+        end
+        return nil
+    end
+    if type(instID) == "number" and type(sp[2]) == "number" and type(sp[3]) == "number" then
+        return instID, sp[2], sp[3]
+    end
+    return nil
+end
+
+local function isHostileCapitalPoint(inst, wx, wy, playerFac)
+    if playerFac ~= "Alliance" and playerFac ~= "Horde" then return false end
+    local boundsMap = ns.ZONE_BOUNDS_BY_ID
+    if type(boundsMap) ~= "table" then return false end
+    for mapID, fac in pairs(CAPITAL_FACTION) do
+        if fac ~= playerFac then
+            local b = boundsMap[mapID]
+            if b and b.mapID == inst and wx >= b.xMin and wx <= b.xMax and wy >= b.yMin and wy <= b.yMax then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function quickServiceTier(svc, quickKey, playerClass, learnedProfs)
+    if quickKey == "trainer" then
+        if svc.typeKey == "classTrainer" then
+            if playerClass and svc.detail == playerClass then return 0 end
+            if svc.detail == nil then return 1 end
+            return 2
+        elseif svc.typeKey == "profTrainer" then
+            if svc.detail and learnedProfs[svc.detail] then return 1 end
+            return 2
+        end
+        return nil
+    end
+    if svc.typeKey == quickKey then return 0 end
+    return nil
+end
+
+local function resolveCurrentPlayerPos()
+    local pMapID
+    if C_Map and type(C_Map.GetBestMapForUnit) == "function" then
+        local okM, m = pcall(C_Map.GetBestMapForUnit, "player")
+        if okM and type(m) == "number" and not isSecret(m) then pMapID = m end
+    end
+    local panel = ns.EntityExplorerPanel
+    if panel and type(panel.resolvePlayerWorldPosition) == "function" then
+        local okW, inst, wx, wy = pcall(panel.resolvePlayerWorldPosition)
+        if okW and type(inst) == "number" and type(wx) == "number" and type(wy) == "number" then
+            return inst, wx, wy, pMapID
+        end
+    end
+    local c, x, y = playerWorld()
+    if c and x and y then return c, x, y, pMapID end
+    return nil, nil, nil, pMapID
+end
+
+function ServiceNpcPins.FindNearest(quickKey, opts)
+    local qDef = QUICK_BY_KEY[quickKey]
+    if not qDef then return nil, "unknown_type" end
+    local qLabel = (L and L[qDef.lKey]) or quickKey
+
+    local playerFac = type(opts) == "table" and opts.faction or nil
+    if not playerFac and type(UnitFactionGroup) == "function" then
+        local okF, f = pcall(UnitFactionGroup, "player")
+        if okF and type(f) == "string" and not isSecret(f) then playerFac = f end
+    end
+    local playerClass = type(opts) == "table" and opts.playerClass or nil
+    if not playerClass and type(UnitClass) == "function" then
+        local okC, _, cls = pcall(UnitClass, "player")
+        if okC and type(cls) == "string" and not isSecret(cls) then playerClass = cls end
+    end
+    local learnedProfs = (quickKey == "trainer") and detectPlayerProfessions() or {}
+
+    local pInst, pwx, pwy, pMapID = resolveCurrentPlayerPos()
+    if type(opts) == "table" then
+        if type(opts.continent) == "number" and type(opts.x) == "number" and type(opts.y) == "number" then
+            pInst, pwx, pwy = opts.continent, opts.x, opts.y
+        end
+        if type(opts.mapID) == "number" then pMapID = opts.mapID end
+    end
+    local viewMapID = pMapID
+    if not viewMapID and WorldMapFrame and WorldMapFrame.GetMapID then
+        local okV, m = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
+        if okV and type(m) == "number" and not isSecret(m) then viewMapID = m end
+    end
+    local viewBounds = viewMapID and ns.ZONE_BOUNDS_BY_ID and ns.ZONE_BOUNDS_BY_ID[viewMapID] or nil
+    if not pInst and viewBounds and type(viewBounds.mapID) == "number" then
+        pInst = viewBounds.mapID
+        pwx = (viewBounds.xMin + viewBounds.xMax) / 2
+        pwy = (viewBounds.yMin + viewBounds.yMax) / 2
+    end
+
+    local share = ns.Share
+    local isOtherSide = share and type(share.IsOtherSide) == "function" and share.IsOtherSide or nil
+    local project = ns.ProjectSpawnToWorldMapCoords
+
+    local bestSvc, bestSpawn, bestSpawnIdx
+    local bestRoleTier, bestContTier, bestDistSq = math.huge, math.huge, math.huge
+
+    for _, svc in ipairs(ServiceNpcPins.buildServiceList()) do
+        local roleTier = quickServiceTier(svc, quickKey, playerClass, learnedProfs)
+        if roleTier ~= nil then
+            local e = svc.entry
+            local blocked = false
+            if e.kind == "npc" then
+                if isOtherSide then
+                    local okS, enemy = pcall(isOtherSide, e.id)
+                    if okS and enemy == true then blocked = true end
+                end
+                local rawFac = rawget(e, "faction")
+                if not blocked and (rawFac == "Alliance" or rawFac == "Horde")
+                    and (playerFac == "Alliance" or playerFac == "Horde") and rawFac ~= playerFac then
+                    blocked = true
+                end
+            end
+            if not blocked then
+                local spawns = e.spawns
+                if type(spawns) == "table" then
+                    for spIdx = 1, #spawns do
+                        local sp = spawns[spIdx]
+                        local sInst, swx, swy = spawnWorldCoords(sp)
+                        if sInst and swx and swy and not isHostileCapitalPoint(sInst, swx, swy, playerFac) then
+                            local contTier = (pInst ~= nil and sInst == pInst) and 0 or 1
+                            local dSq
+                            if contTier == 0 and pwx and pwy then
+                                local dx, dy = swx - pwx, swy - pwy
+                                dSq = dx * dx + dy * dy
+                            else
+                                dSq = 0
+                            end
+                            local better = false
+                            if contTier < bestContTier then
+                                better = true
+                            elseif contTier == bestContTier then
+                                if roleTier < bestRoleTier then
+                                    better = true
+                                elseif roleTier == bestRoleTier and dSq < bestDistSq then
+                                    better = true
+                                end
+                            end
+                            if better then
+                                bestSvc, bestSpawn, bestSpawnIdx = svc, sp, spIdx
+                                bestRoleTier, bestContTier, bestDistSq = roleTier, contTier, dSq
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if not (bestSvc and bestSpawn) then
+        local msg = string.format(L.quickNotFoundFmt or "No nearby %s found.", qLabel)
+        if ns.ChatPrint then ns.ChatPrint(msg) end
+        return nil, "not_found"
+    end
+
+    local destMapID, mx, my, zKey
+    if project then
+        local okP, mID, x, y, k = pcall(project, bestSpawn, nil)
+        if okP then destMapID, mx, my, zKey = mID, x, y, k end
+    end
+    local distYards = (bestContTier == 0 and bestDistSq < math.huge) and math.floor(math.sqrt(bestDistSq) + 0.5) or nil
+    local entry = bestSvc.entry
+    local npcName = (ns.GetLocalizedEntityName and ns.GetLocalizedEntityName(entry))
+        or (ns.EntryEnglishName and ns.EntryEnglishName(entry))
+        or qLabel
+    local zoneName = (zKey and ns.FormatLocalizedZoneName and ns.FormatLocalizedZoneName(zKey)) or ""
+    if zoneName == "" and destMapID and C_Map and C_Map.GetMapInfo then
+        local okInfo, info = pcall(C_Map.GetMapInfo, destMapID)
+        if okInfo and type(info) == "table" and type(info.name) == "string" then zoneName = info.name end
+    end
+
+    local arrowLabel
+    if distYards then
+        local ydFmt = ns.activeLocale == "koKR" and "%d야드" or "%d yd"
+        arrowLabel = string.format("[%s] %s (%s)", qLabel, npcName, string.format(ydFmt, distYards))
+    else
+        arrowLabel = string.format("[%s] %s", qLabel, npcName)
+    end
+
+    ns.selectedEntity = entry
+    ns.selectedSpawnIdx = bestSpawnIdx or 1
+
+    local routed = false
+    if destMapID and mx and my and ns.PlanSmartRoute then
+        routed = ns.PlanSmartRoute(destMapID, mx, my, arrowLabel)
+    end
+    if not routed and ns.ApplyWaypointForSpawn then
+        ns.ApplyWaypointForSpawn(bestSpawn, arrowLabel, "BayzUI - Map Finder", true)
+    end
+    if ns.RefreshMapPins and WorldMapFrame and WorldMapFrame:IsShown() then
+        pcall(ns.RefreshMapPins)
+    end
+
+    local feedback
+    if distYards then
+        feedback = string.format(L.quickFoundFmt or "Nearest %s: %s · %s (%d yd)", qLabel, npcName, zoneName, distYards)
+    else
+        feedback = string.format(L.quickFoundNoDistFmt or "Nearest %s: %s · %s", qLabel, npcName, zoneName)
+    end
+    if ns.SetSearchStatusText then pcall(ns.SetSearchStatusText, feedback) end
+    if ns.ChatPrint and not (type(opts) == "table" and opts.silent) then
+        ns.ChatPrint(feedback)
+    end
+
+    return {
+        entry = entry,
+        spawn = bestSpawn,
+        spawnIdx = bestSpawnIdx,
+        mapID = destMapID,
+        x = mx,
+        y = my,
+        distYards = distYards,
+        name = npcName,
+        zoneName = zoneName,
+        label = arrowLabel,
+        typeKey = bestSvc.typeKey,
+    }
+end
+
+ns.FindNearestServiceNpc = ServiceNpcPins.FindNearest

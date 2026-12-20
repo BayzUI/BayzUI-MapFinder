@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7154,kind="npc",names={enUS="Deadwood Gardener"},flags=0,spawns={[[{1,3659.64,-1020.65,221.61},{1,3584.86,-1175.01,219.84},{1,3582.85,-1082.78,221.18},{1,3718.73,-1172.03,207.63},{1,3627.95,-1189.24,212.88},{1,3726.31,-1162.8,207.79},{1,3689.48,-1142.75,207.89},{1,3748.13,-1046.98,225.89},{1,3683.94,-1017.0,223.15},{1,3627.89,-1133.12,210.81},{1,3731.0,-1100.16,212.81}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7155,kind="npc",names={enUS="Deadwood Pathfinder"},flags=0,spawns={[[{1,3552.57,-1084.76,223.41},{1,3688.21,-1011.26,223.95},{1,3618.7,-1188.61,213.38},{1,3704.07,-1135.35,207.95},{1,3724.05,-1024.52,226.88}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7156,kind="npc",names={enUS="Deadwood Den Watcher"},flags=0,spawns={[[{1,6901.48,-2020.1,583.25},{1,6821.03,-1812.37,564.75},{1,6748.33,-1890.33,549.72},{1,6627.08,-1954.44,550.98},{1,6739.87,-1955.28,550.6},{1,6752.15,-1961.74,551.0},{1,6826.35,-1967.14,551.7},{1,6849.12,-1881.07,550.93},{1,6911.47,-1814.63,571.66},{1,6909.4,-1873.78,569.41},{1,6891.18,-1908.45,568.08},{1,6860.34,-1927.96,550.94}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=8904,kind="npc",names={enUS="Sha
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=8905,kind="npc",names={enUS="Warbringer Construct"},flags=0,spawns={[[{230,813.64,-341.8,-50.49},{230,819.45,-348.96,-50.49},{230,813.55,-353.74,-50.49},{230,808.0,-345.88,-50.49},{230,959.44,-390.75,-60.75},{230,945.16,-425.23,-54.88},{230,988.67,-358.84,-65.45},{230,953.7,-333.89,-71.66},{230,967.01,-339.21,-71.39},{230,903.42,-392.39,-48.81},{230,985.73,-377.65,-66.21},{230,930.5,-426.25,-55.91}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=8906,kind="npc",names={enUS="Ragereaver Golem"},flags=0,spawns={[[{230,851.84,13.27,-53.64},{230,779.21,44.96,-53.65},{230,807.14,52.12,-53.57},{230,789.36,-42.43,-53.65},{230,794.55,2.12,-53.65},{230,793.35,-9.3,-53.65},{230,780.24,-9.44,-53.65},{230,779.15,1.81,-53.65}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=8907,kind="npc",names={enUS="Wrath Hammer Construct"},flags=0,spawns={[[{230,856.7,17.87,-53.63},{230,779.21,44.96,-53.65},{230,807.14,52.12,-53.57},{230,789.36,-42.43,-53.65},{230,794.55,2.12,-53.65},{230,793.35,-9.3,-53.65},{230,780.24,-9.44,-53.65},{230,779.15,1.81,-53.65}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

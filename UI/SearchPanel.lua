@@ -113,6 +113,100 @@ local function notePointedWaypoint()
     pointedWaypoint = mapID and { map = mapID, x = x, y = y } or nil
 end
 
+function ns.SetWaypointSilently(anchorPoint)
+    if not (anchorPoint and C_Map and C_Map.SetUserWaypoint) then return false end
+    settingWaypoint = true
+    local ok = pcall(C_Map.SetUserWaypoint, anchorPoint)
+    settingWaypoint = false
+    notePointedWaypoint()
+    return ok
+end
+
+local statusRegion
+local lastSmartFlight
+local updateLiveStatusStrip
+
+local function formatSmartEta(sec)
+    if type(sec) ~= "number" or sec <= 0 then return nil end
+    sec = math.floor(sec + 0.5)
+    local ko = ns.activeLocale == "koKR"
+    if sec < 60 then
+        return ko and (tostring(sec) .. "초") or (tostring(sec) .. "s")
+    end
+    local m, s = math.floor(sec / 60), sec % 60
+    if s == 0 then
+        return ko and (tostring(m) .. "분") or (tostring(m) .. "m")
+    end
+    return ko and (tostring(m) .. "분 " .. tostring(s) .. "초") or (tostring(m) .. "m " .. tostring(s) .. "s")
+end
+
+local function applySmartFlightHook(mapID, mx, my, label, source, opts)
+    local flightApi = _G.BayzUI_FlightMapAPI
+    if not (type(flightApi) == "table" and type(flightApi.PlanTrip) == "function") then
+        return nil, nil
+    end
+    local okTrip, trip, reason = pcall(flightApi.PlanTrip, mapID, mx, my, label, opts)
+    if not (okTrip and type(trip) == "table" and type(trip.nodeName) == "string" and trip.nodeName ~= "") then
+        return nil, reason
+    end
+    local shortNode = trip.nodeName:match("^([^,]+)") or trip.nodeName
+    local etaStr = formatSmartEta(trip.etaSec)
+    local notice
+    if etaStr then
+        notice = string.format(L.smartFlightEtaFmt or "✈ Recommended Flight: %s (~%s)", shortNode, etaStr)
+    else
+        notice = string.format(L.smartFlightNoticeFmt or "✈ Recommended Flight: %s", shortNode)
+    end
+    local combined = (type(label) == "string" and label ~= "")
+        and (label .. "\n|cffffd240" .. notice .. "|r")
+        or ("|cffffd240" .. notice .. "|r")
+    if ns.SetWaypointArrowLabel then
+        ns.SetWaypointArrowLabel(combined, source or "BayzUI - Map Finder")
+    end
+    if statusRegion and statusRegion.SetText then
+        pcall(statusRegion.SetText, statusRegion, "|cffffd240" .. notice .. "|r")
+    end
+    lastSmartFlight = { mapID = mapID, nodeName = shortNode, etaSec = trip.etaSec, etaStr = etaStr, notice = notice }
+    if updateLiveStatusStrip then pcall(updateLiveStatusStrip) end
+    if ns.ChatPrint and not (type(opts) == "table" and opts.silent) then
+        ns.ChatPrint(notice)
+    end
+    return trip, nil
+end
+
+function ns.PlanSmartRoute(mapID, x, y, label, opts)
+    local secret = _G.issecretvalue
+    if type(mapID) ~= "number" or type(x) ~= "number" or type(y) ~= "number"
+        or (secret and (secret(mapID) or secret(x) or secret(y))) then
+        return false, nil, "invalid_args"
+    end
+    if x > 1 or y > 1 then x, y = x / 100, y / 100 end
+    if x < 0 or x > 1 or y < 0 or y > 1 then return false, nil, "invalid_coords" end
+    if type(label) ~= "string" or (secret and secret(label)) then label = nil end
+
+    local source = (type(opts) == "table" and type(opts.source) == "string") and opts.source or "BayzUI - Map Finder"
+    if C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+        local canSet = not C_Map.CanSetUserWaypointOnMap or select(2, pcall(C_Map.CanSetUserWaypointOnMap, mapID)) ~= false
+        if canSet then
+            local okPt, anchorPoint = pcall(UiMapPoint.CreateFromCoordinates, mapID, x, y)
+            if okPt and anchorPoint then
+                ns.SetWaypointSilently(anchorPoint)
+                EntityExplorerPanel.pendingWaypoint = nil
+                if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+                    pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
+                end
+            end
+        end
+    end
+
+    if ns.SetWaypointArrowLabel then
+        ns.SetWaypointArrowLabel(label, source)
+    end
+
+    local trip, reason = applySmartFlightHook(mapID, x, y, label, source, opts)
+    return true, trip, reason
+end
+
 function EntityExplorerPanel.setMapWaypointForSpawn(sp, labelText, source, force)
     if not ns.DB or (ns.DB.autoWaypoint == false and not force) or not sp then return end
     local mapID2, mxVal, myVal = projectWorldSpawnToMap(sp, nil)
@@ -130,15 +224,16 @@ function EntityExplorerPanel.setMapWaypointForSpawn(sp, labelText, source, force
                 if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
                     C_SuperTrack.SetSuperTrackedUserWaypoint(true)
                 end
+                local text = labelText
+                local entity = ns.selectedEntity
+                if not text and entity then
+                    local okName, name = pcall(ns.GetLocalizedEntityName, entity)
+                    if okName then text = name end
+                end
                 if ns.SetWaypointArrowLabel then
-                    local text = labelText
-                    local entity = ns.selectedEntity
-                    if not text and entity then
-                        local okName, name = pcall(ns.GetLocalizedEntityName, entity)
-                        if okName then text = name end
-                    end
                     ns.SetWaypointArrowLabel(text, source)
                 end
+                applySmartFlightHook(mapID2, mxVal, myVal, text, source, nil)
             end
         end)
     end
@@ -146,19 +241,24 @@ end
 
 function EntityExplorerPanel.removeActiveUserWaypoint()
     EntityExplorerPanel.pendingWaypoint = nil
+    lastSmartFlight = nil
     if C_Map and C_Map.ClearUserWaypoint then
         pcall(C_Map.ClearUserWaypoint)
     end
+    if updateLiveStatusStrip then pcall(updateLiveStatusStrip) end
 end
 
 function EntityExplorerPanel.clearPointedSpawn()
+    if ns.ClearPasteRoute then ns.ClearPasteRoute(true) end
     pointedWaypoint = nil
+    lastSmartFlight = nil
     EntityExplorerPanel.pendingWaypoint = nil
     ns.selectedEntity = nil
     EntityExplorerPanel.hideAllWorldMapPins()
     EntityExplorerPanel.removeActiveUserWaypoint()
     if renderActiveEntityMapPins then pcall(renderActiveEntityMapPins) end
     if refreshRows then pcall(refreshRows) end
+    if updateLiveStatusStrip then pcall(updateLiveStatusStrip) end
 end
 
 function EntityExplorerPanel.hasPointedSpawn()
@@ -296,6 +396,12 @@ function EntityExplorerPanel.acquireBouncingPinButton(idx)
         if self.sub then
             GameTooltip:AddLine(self.sub, 0.929, 0.957, 0.969, true)
         end
+        if self.isRare and self.entityId and ns.RareAlertNotifier and type(ns.RareAlertNotifier.GetLiveStatusText) == "function" then
+            local okLive, liveText = pcall(ns.RareAlertNotifier.GetLiveStatusText, self.entityId)
+            if okLive and type(liveText) == "string" and liveText ~= "" then
+                GameTooltip:AddLine(liveText, 0.85, 0.58, 1.0)
+            end
+        end
         if self.shared then
             GameTooltip:AddLine(L.spotShared or "Spot shared by BayzUI users", 0.6, 0.8, 1)
         end
@@ -356,7 +462,13 @@ end
 
 renderActiveEntityMapPins = function()
     EntityExplorerPanel.hideAllWorldMapPins()
-    if not ns.selectedEntity or not WorldMapFrame or not WorldMapFrame:IsShown() then return end
+    if not WorldMapFrame or not WorldMapFrame:IsShown() then return end
+    if not ns.selectedEntity then
+        if ns.PetsAndRouting and ns.PetsAndRouting.RenderOverlays then
+            pcall(ns.PetsAndRouting.RenderOverlays)
+        end
+        return
+    end
     if not EntityExplorerPanel.mapArrowsOn() then return end
     local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
     local canvasFrame = (WorldMapFrame.GetCanvas and WorldMapFrame:GetCanvas())
@@ -398,6 +510,8 @@ renderActiveEntityMapPins = function()
             end
             pinFrame.title = headerTitle
             pinFrame.sub = string.format("(%.1f, %.1f) [%d/%d]", mxVal * 100, myVal * 100, index, #ns.selectedEntity.spawns)
+            pinFrame.entityId = ns.selectedEntity.id
+            pinFrame.isRare = ns.selectedEntity.isRare == true or nil
 
             pinFrame.shared = type(sp) == "table" and sp.shared == true or nil
             pinFrame:ClearAllPoints()
@@ -424,7 +538,7 @@ do
     end
 end
 
-local switchBtn, uiPanel, edit, statusRegion, sliderWidget
+local switchBtn, uiPanel, edit, sliderWidget
 local rowButtons = {}
 local catButtons = {}
 local filteredResults = {}
@@ -634,10 +748,9 @@ function EntityExplorerPanel.executeAsyncSearchBatch()
         return
     end
     local t0Val = debugprofilestop and debugprofilestop() or 0
-    local budgetMs = 1.5
-    local maxSteps = 550
+    local budgetMs = 6.0
+    local maxSteps = 2500
     local steps = 0
-    local foundInFrame = 0
 
     while searchCursor <= searchTotal do
         local recordEntry = searchPool[searchCursor]
@@ -650,14 +763,9 @@ function EntityExplorerPanel.executeAsyncSearchBatch()
             if spIdx then
                 matchedSpawnByEntity[recordEntry] = spIdx
             end
-            foundInFrame = foundInFrame + 1
             if #filteredResults >= MAX_MATCHES then
                 hasSearching = false
                 searchWorker:SetScript("OnUpdate", nil)
-                break
-            end
-
-            if #filteredResults < VISIBLE_ROWS and foundInFrame >= 1 then
                 break
             end
         end
@@ -665,7 +773,7 @@ function EntityExplorerPanel.executeAsyncSearchBatch()
         if steps >= maxSteps then
             break
         end
-        if t0Val > 0 and (steps % 16 == 0) and (debugprofilestop() - t0Val) >= budgetMs then
+        if t0Val > 0 and (steps % 32 == 0) and (debugprofilestop() - t0Val) >= budgetMs then
             break
         end
     end
@@ -766,6 +874,7 @@ function EntityExplorerPanel.handleSearchResultSelection(entry, forcedSpawnIdx)
     end
     EntityExplorerPanel.setMapWaypointForSpawn(anchorTarget)
     renderActiveEntityMapPins()
+    if updateLiveStatusStrip then pcall(updateLiveStatusStrip) end
 end
 
 function EntityExplorerPanel.pointAtSpawn(entry, spawnIdx)
@@ -789,7 +898,11 @@ function EntityExplorerPanel.pointAtSpawn(entry, spawnIdx)
             end
             if ns.SetWaypointArrowLabel then
                 local okName, name = pcall(ns.GetLocalizedEntityName, entry)
-                ns.SetWaypointArrowLabel(okName and name or nil)
+                local label = okName and name or nil
+                ns.SetWaypointArrowLabel(label)
+                if not noSuperTrack then
+                    applySmartFlightHook(wpMap, mx, my, label, "BayzUI - Map Finder", nil)
+                end
             end
         end)
     end
@@ -884,7 +997,13 @@ function EntityExplorerPanel.syncUITexts(skipSearch)
 
         ns.UIKit:SizeButtonToText(uiPanel.cfgBtn, uiPanel.cfgBtn.label, 40, 90, 10)
     end
-    uiPanel.clearBtn:SetText(L.clearPins)
+    if uiPanel.clearBtn then uiPanel.clearBtn:SetText(L.clearPins) end
+    if uiPanel.pasteBtn and uiPanel.pasteBtn.label then
+        uiPanel.pasteBtn.label:SetText(L.pasteBtn or "Paste")
+        ns.UIKit:FitFontString(uiPanel.pasteBtn.label, 64, 1)
+    end
+    if ns.RefreshPasteModalTexts then ns.RefreshPasteModalTexts() end
+    if uiPanel.syncToolbarTexts then uiPanel.syncToolbarTexts() end
     if edit and edit.placeholder then edit.placeholder:SetText(L.searchHint or "") end
     local catLabels = {
         all     = L.catAll,
@@ -981,11 +1100,19 @@ function EntityExplorerPanel.init()
         EntityExplorerPanel.anchorFreeButton(self, _G.BayzUIWorldMapDock:GetCanvas())
     end)
 
-    uiPanel = CreateFrame("Frame", "BayzUIMapFinderPanel", hostFrame,BackdropTemplateMixin and "BackdropTemplate" or nil)
-    uiPanel:SetSize(368, 390)
+    uiPanel = CreateFrame("Frame", "BayzUIMapFinderPanel", hostFrame, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    uiPanel:SetSize(368, 466)
     uiPanel:SetFrameStrata("DIALOG")
     uiPanel:SetFrameLevel(switchBtn:GetFrameLevel() + 10)
+    uiPanel:SetClampedToScreen(true)
     uiPanel:EnableMouse(true)
+    if type(UISpecialFrames) == "table" then
+        local listed = false
+        for i = 1, #UISpecialFrames do
+            if UISpecialFrames[i] == "BayzUIMapFinderPanel" then listed = true; break end
+        end
+        if not listed then UISpecialFrames[#UISpecialFrames + 1] = "BayzUIMapFinderPanel" end
+    end
     if uiPanel.SetBackdrop then
         ns.UIKit:ApplyBackdrop(uiPanel)
         uiPanel:SetBackdropColor(unpack(Theme.bg))
@@ -1015,56 +1142,59 @@ function EntityExplorerPanel.init()
     uiPanel.sub = uiPanel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     uiPanel.sub:Hide()
 
+    local look = rawget(_G, "BayzUILook")
+
     local close = CreateFrame("Button", nil, uiPanel, BackdropTemplateMixin and "BackdropTemplate" or nil)
     close:SetSize(20, 20)
     close:SetPoint("RIGHT", headerBg, "RIGHT", -5, 0)
-    if close.SetBackdrop then
-        ns.UIKit:ApplyBackdrop(close)
-        close:SetBackdropColor(0.071, 0.094, 0.122, 0.90)
-        close:SetBackdropBorderColor(unpack(Theme.border))
-        if ns.Skin then ns.Skin.Button(close, "red") end
-    end
     local dismissTxt = close:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     dismissTxt:SetPoint("CENTER", 0, 0)
     dismissTxt:SetText("X")
-    dismissTxt:SetTextColor(unpack(Theme.muted))
-    close:SetScript("OnEnter", function(self)
-        if self.SetBackdropBorderColor then self:SetBackdropBorderColor(unpack(Theme.accent)) end
-        dismissTxt:SetTextColor(unpack(Theme.text))
+    dismissTxt:SetTextColor(1, 1, 1)
+    close.label = dismissTxt
+    if close.SetBackdrop then
+        ns.UIKit:ApplyBackdrop(close)
+        close:SetBackdropColor(0.227, 0.110, 0.118, 0.96)
+        close:SetBackdropBorderColor(0.878, 0.388, 0.361, 1.0)
+    end
+    if ns.Skin and ns.Skin.Button then ns.Skin.Button(close, "red") end
+    if look and look.ControlIcon then look.ControlIcon(close, "close", 12, dismissTxt, true) end
+    close:HookScript("OnEnter", function(self)
+        if not self.__bzSkinFace and self.SetBackdropBorderColor then
+            self:SetBackdropBorderColor(unpack(Theme.accent))
+        end
     end)
-    close:SetScript("OnLeave", function(self)
-        if self.SetBackdropBorderColor then self:SetBackdropBorderColor(unpack(Theme.border)) end
-        dismissTxt:SetTextColor(unpack(Theme.muted))
+    close:HookScript("OnLeave", function(self)
+        if not self.__bzSkinFace and self.SetBackdropBorderColor then
+            self:SetBackdropBorderColor(0.878, 0.388, 0.361, 1.0)
+        end
     end)
     close:SetScript("OnClick", function() uiPanel:Hide() end)
 
     local gearBtn = CreateFrame("Button", nil, uiPanel, BackdropTemplateMixin and "BackdropTemplate" or nil)
     gearBtn:SetSize(40, 20)
     gearBtn:SetPoint("RIGHT", close, "LEFT", -4, 0)
-        uiPanel.head:SetPoint("RIGHT", gearBtn, "LEFT", -6, 0)
-        uiPanel.head:SetJustifyH("LEFT")
-        if uiPanel.head.SetWordWrap then uiPanel.head:SetWordWrap(false) end
-    if gearBtn.SetBackdrop then
-        ns.UIKit:ApplyBackdrop(gearBtn)
-        gearBtn:SetBackdropColor(0.071, 0.094, 0.122, 0.90)
-        gearBtn:SetBackdropBorderColor(unpack(Theme.border))
-        if ns.Skin then ns.Skin.Button(gearBtn) end
-    end
     gearBtn.label = gearBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     gearBtn.label:SetPoint("CENTER", 0, 0)
     gearBtn.label:SetText(L.settings or "설정")
     gearBtn.label:SetTextColor(unpack(Theme.text))
+    if gearBtn.SetBackdrop then
+        ns.UIKit:ApplyBackdrop(gearBtn)
+        gearBtn:SetBackdropColor(0.071, 0.094, 0.122, 0.90)
+        gearBtn:SetBackdropBorderColor(unpack(Theme.border))
+    end
+    if ns.Skin and ns.Skin.Button then ns.Skin.Button(gearBtn) end
     ns.UIKit:SizeButtonToText(gearBtn, gearBtn.label, 40, 90, 10)
-    gearBtn:SetScript("OnEnter", function(self)
-        if self.SetBackdropBorderColor then self:SetBackdropBorderColor(unpack(Theme.accent)) end
+    gearBtn:HookScript("OnEnter", function(self)
+        if not self.__bzSkinFace and self.SetBackdropBorderColor then self:SetBackdropBorderColor(unpack(Theme.accent)) end
         self.label:SetTextColor(unpack(Theme.accent))
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("BayzUI - Map Finder", unpack(Theme.accent))
         GameTooltip:AddLine((L.settings or "설정") .. " (/bzmf)", unpack(Theme.text))
         GameTooltip:Show()
     end)
-    gearBtn:SetScript("OnLeave", function(self)
-        if self.SetBackdropBorderColor then self:SetBackdropBorderColor(unpack(Theme.border)) end
+    gearBtn:HookScript("OnLeave", function(self)
+        if not self.__bzSkinFace and self.SetBackdropBorderColor then self:SetBackdropBorderColor(unpack(Theme.border)) end
         self.label:SetTextColor(unpack(Theme.text))
         GameTooltip:Hide()
     end)
@@ -1075,6 +1205,63 @@ function EntityExplorerPanel.init()
         if sp:IsShown() then sp:Raise() end
     end)
     uiPanel.cfgBtn = gearBtn
+
+    local wishBtn = CreateFrame("Button", "BayzUIMapFinderWishlistBtn", uiPanel, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    wishBtn:SetSize(82, 20)
+    wishBtn:SetPoint("RIGHT", gearBtn, "LEFT", -4, 0)
+    uiPanel.head:SetPoint("RIGHT", wishBtn, "LEFT", -6, 0)
+    uiPanel.head:SetJustifyH("LEFT")
+    if uiPanel.head.SetWordWrap then uiPanel.head:SetWordWrap(false) end
+    wishBtn.label = wishBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    wishBtn.label:SetPoint("CENTER", 0, 0)
+    if wishBtn.SetBackdrop then
+        ns.UIKit:ApplyBackdrop(wishBtn)
+    end
+    if ns.Skin and ns.Skin.Button then ns.Skin.Button(wishBtn) end
+    local function styleWishBtn()
+        local active = not (ns.DB and ns.DB.showWishlistPins == false)
+        wishBtn.label:SetText(L.wishlistBtn or "★ 위시리스트")
+        ns.UIKit:SizeButtonToText(wishBtn, wishBtn.label, 68, 104, 10)
+        if ns.Skin and ns.Skin.Select then
+            ns.Skin.Select(wishBtn, active)
+        elseif wishBtn.SetBackdropColor then
+            if active then
+                wishBtn:SetBackdropColor(0.24, 0.19, 0.06, 0.96)
+                wishBtn:SetBackdropBorderColor(1.0, 0.82, 0.24, 1.0)
+            else
+                wishBtn:SetBackdropColor(0.071, 0.094, 0.122, 0.90)
+                wishBtn:SetBackdropBorderColor(unpack(Theme.border))
+            end
+        end
+        if active then
+            wishBtn.label:SetTextColor(1.0, 0.86, 0.32)
+        else
+            wishBtn.label:SetTextColor(unpack(Theme.muted))
+        end
+    end
+    styleWishBtn()
+    wishBtn:HookScript("OnEnter", function(self)
+        if not self.__bzSkinFace and self.SetBackdropBorderColor then self:SetBackdropBorderColor(1.0, 0.88, 0.35, 1.0) end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.wishlistTitle or "★ 위시리스트 출처", 1.0, 0.84, 0.20)
+        GameTooltip:AddLine(L.wishlistTip or "", unpack(Theme.text))
+        GameTooltip:AddDoubleLine(" ", "BayzUI - Map Finder", 0, 0, 0, 0.5, 0.5, 0.5)
+        GameTooltip:Show()
+    end)
+    wishBtn:HookScript("OnLeave", function()
+        styleWishBtn()
+        GameTooltip:Hide()
+    end)
+    wishBtn:SetScript("OnClick", function()
+        if ns.ToggleWishlistPins then
+            ns.ToggleWishlistPins()
+        elseif ns.DB then
+            ns.DB.showWishlistPins = not (ns.DB.showWishlistPins ~= false)
+        end
+        styleWishBtn()
+    end)
+    uiPanel.wishBtn = wishBtn
+    ns.SyncWishlistUI = styleWishBtn
 
     local cats = { "all", "monster", "npc", "object", "quest", "item" }
     local function styleCatButton(checkWidget, isActive)
@@ -1119,7 +1306,7 @@ function EntityExplorerPanel.init()
     end
 
     edit = CreateFrame("EditBox", nil, uiPanel, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    edit:SetSize(264, 22)
+    edit:SetSize(194, 22)
     edit:SetPoint("TOPLEFT", uiPanel, "TOPLEFT", 12, -62)
     if edit.SetBackdrop then
         ns.UIKit:ApplyBackdrop(edit)
@@ -1159,14 +1346,236 @@ function EntityExplorerPanel.init()
     edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     edit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 
-    local resetPinsBtn = createMapFinderButton(uiPanel, 74, 22, false, function()
+    local pasteBtn = CreateFrame("Button", "BayzUIMapFinderPasteBtn", uiPanel, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    pasteBtn:SetSize(72, 22)
+    pasteBtn:SetPoint("LEFT", edit, "RIGHT", 6, 0)
+    pasteBtn.label = pasteBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    pasteBtn.label:SetPoint("CENTER", 0, 0)
+    pasteBtn.label:SetText(L.pasteBtn or "Paste")
+    pasteBtn.label:SetTextColor(unpack(Theme.accent))
+    if pasteBtn.SetBackdrop then
+        ns.UIKit:ApplyBackdrop(pasteBtn)
+        pasteBtn:SetBackdropColor(0.114, 0.188, 0.235, 0.96)
+        pasteBtn:SetBackdropBorderColor(unpack(Theme.accent))
+    end
+    if ns.Skin and ns.Skin.Button then ns.Skin.Button(pasteBtn, "blue") end
+    ns.UIKit:FitFontString(pasteBtn.label, 64, 1)
+    pasteBtn:HookScript("OnEnter", function(self)
+        if not self.__bzSkinFace and self.SetBackdropBorderColor then self:SetBackdropBorderColor(unpack(Theme.accent)) end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.pasteTitle or "Coordinate Paste & Route Queue", unpack(Theme.accent))
+        GameTooltip:AddLine(L.pasteBtnTip or "", Theme.text[1], Theme.text[2], Theme.text[3], true)
+        GameTooltip:AddDoubleLine(" ", "BayzUI - Map Finder", 0, 0, 0, 0.5, 0.5, 0.5)
+        GameTooltip:Show()
+    end)
+    pasteBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    pasteBtn:SetScript("OnClick", function()
+        if ns.OpenPasteRouteModal then ns.OpenPasteRouteModal() end
+    end)
+    uiPanel.pasteBtn = pasteBtn
+
+    local resetPinsBtn = createMapFinderButton(uiPanel, 66, 22, false, function()
         EntityExplorerPanel.clearPointedSpawn()
     end)
-    resetPinsBtn:SetPoint("LEFT", edit, "RIGHT", 6, 0)
+    resetPinsBtn:SetPoint("LEFT", pasteBtn, "RIGHT", 6, 0)
     uiPanel.clearBtn = resetPinsBtn
 
+    -- Row A: Icon-first Nearest Service NPC Quick Bar (no clipping across all 8 locales)
+    local quickDefs = ns.QUICK_SERVICE_TYPES or {
+        { key = "repair",     lKey = "quickRepair",           tex = "Interface\\Minimap\\Tracking\\Repair",       color = { 0.78, 0.80, 0.86 } },
+        { key = "innkeeper",  lKey = "serviceType_innkeeper", tex = "Interface\\Minimap\\Tracking\\Innkeeper",    color = { 0.98, 0.78, 0.35 } },
+        { key = "mailbox",    lKey = "quickMailbox",          tex = "Interface\\Minimap\\Tracking\\Mailbox",      color = { 0.90, 0.92, 0.98 } },
+        { key = "flight",     lKey = "quickFlight",           tex = "Interface\\Minimap\\Tracking\\FlightMaster", color = { 0.45, 0.90, 0.50 } },
+        { key = "banker",     lKey = "quickBanker",           tex = "Interface\\Minimap\\Tracking\\Banker",       color = { 0.98, 0.86, 0.32 } },
+        { key = "auctioneer", lKey = "quickAuctioneer",       tex = "Interface\\Minimap\\Tracking\\Auctioneer",   color = { 0.95, 0.74, 0.34 } },
+        { key = "trainer",    lKey = "quickTrainer",          tex = "Interface\\Minimap\\Tracking\\Class",        color = { 0.55, 0.78, 1.00 } },
+    }
+    local quickBar = CreateFrame("Frame", "BayzUIMapFinderQuickServiceBar", uiPanel)
+    quickBar:SetPoint("TOPLEFT", uiPanel, "TOPLEFT", 12, -88)
+    quickBar:SetSize(344, 22)
+    local qCount = #quickDefs
+    local qGap = 5
+    local qW = math.floor((344 - qGap * (qCount - 1)) / qCount)
+    local quickButtons = {}
+    for qIdx, qDef in ipairs(quickDefs) do
+        local qb = CreateFrame("Button", nil, quickBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        qb:SetSize(qW, 22)
+        qb:SetPoint("LEFT", (qIdx - 1) * (qW + qGap), 0)
+        if qb.SetBackdrop then
+            ns.UIKit:ApplyBackdrop(qb)
+            qb:SetBackdropColor(unpack(Theme.bgSub))
+            qb:SetBackdropBorderColor(unpack(Theme.border))
+        end
+        qb.icon = qb:CreateTexture(nil, "ARTWORK")
+        qb.icon:SetSize(15, 15)
+        qb.icon:SetPoint("CENTER", qb, "CENTER", 0, 0)
+        qb.icon:SetTexture(qDef.tex)
+        qb.accentLine = qb:CreateTexture(nil, "OVERLAY")
+        qb.accentLine:SetPoint("BOTTOMLEFT", 1, 1)
+        qb.accentLine:SetPoint("BOTTOMRIGHT", -1, 1)
+        qb.accentLine:SetHeight(2)
+        qb.accentLine:SetColorTexture(qDef.color[1], qDef.color[2], qDef.color[3], 0.55)
+        qb.def = qDef
+        qb:SetScript("OnEnter", function(self)
+            if self.SetBackdropColor then
+                self:SetBackdropColor(0.16, 0.26, 0.34, 1.0)
+                self:SetBackdropBorderColor(self.def.color[1], self.def.color[2], self.def.color[3], 1.0)
+            end
+            if self.accentLine then self.accentLine:SetColorTexture(self.def.color[1], self.def.color[2], self.def.color[3], 1.0) end
+            local qName = L[self.def.lKey] or self.def.key
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(qName, self.def.color[1], self.def.color[2], self.def.color[3])
+            GameTooltip:AddLine(string.format(L.quickTipFmt or "Click: Guide to nearest %s", qName), unpack(Theme.text))
+            GameTooltip:AddDoubleLine(" ", "BayzUI - Map Finder", 0, 0, 0, 0.5, 0.5, 0.5)
+            GameTooltip:Show()
+        end)
+        qb:SetScript("OnLeave", function(self)
+            if self.SetBackdropColor then
+                self:SetBackdropColor(unpack(Theme.bgSub))
+                self:SetBackdropBorderColor(unpack(Theme.border))
+            end
+            if self.accentLine then self.accentLine:SetColorTexture(self.def.color[1], self.def.color[2], self.def.color[3], 0.55) end
+            GameTooltip:Hide()
+        end)
+        qb:SetScript("OnClick", function(self)
+            if ns.FindNearestServiceNpc then
+                ns.FindNearestServiceNpc(self.def.key)
+            end
+            if updateLiveStatusStrip then pcall(updateLiveStatusStrip) end
+        end)
+        quickButtons[qIdx] = qb
+    end
+    uiPanel.quickBar = quickBar
+    uiPanel.quickButtons = quickButtons
+
+    -- Row B: Smart Farming / Rare / School Loop Route Generator Bar
+    local loopBar = CreateFrame("Frame", "BayzUIMapFinderLoopBar", uiPanel)
+    loopBar:SetPoint("TOPLEFT", uiPanel, "TOPLEFT", 12, -114)
+    loopBar:SetSize(344, 22)
+    local loopModeDefs = {
+        { mode = "herb", lKey = "loopHerb", w = 52 },
+        { mode = "ore",  lKey = "loopOre",  w = 52 },
+        { mode = "rare", lKey = "loopRare", w = 52 },
+        { mode = "pool", lKey = "loopPool", w = 52 },
+    }
+    local loopModeButtons = {}
+    local loopGenBtn, loopNextBtn, loopStopBtn
+    local function syncLoopBar()
+        local pr = ns.PetsAndRouting
+        local curMode = (pr and pr.GetLoopMode and pr.GetLoopMode()) or "herb"
+        local active = pr and pr.GetActiveLoop and pr.GetActiveLoop() or nil
+        local isActive = active and type(active.nodes) == "table" and #active.nodes > 0
+        local ko = ns.activeLocale == "koKR"
+        for _, lb in ipairs(loopModeButtons) do
+            lb:SetShown(not isActive)
+            lb.label:SetText(L[lb.def.lKey] or lb.def.mode)
+            ns.UIKit:FitFontString(lb.label, lb.def.w - 6, 1)
+            local isSel = (curMode == lb.def.mode)
+            styleCatButton(lb, isSel)
+        end
+        if loopGenBtn then
+            loopGenBtn:SetWidth(isActive and 68 or 116)
+            loopGenBtn:ClearAllPoints()
+            if isActive and loopStopBtn then
+                loopGenBtn:SetPoint("RIGHT", loopStopBtn, "LEFT", -4, 0)
+                loopGenBtn:SetText(ko and "재생성" or "Rebuild")
+            else
+                loopGenBtn:SetPoint("RIGHT", loopBar, "RIGHT", 0, 0)
+                loopGenBtn:SetText(L.loopGenerate or (ko and "순환 루트 생성" or "Build Loop"))
+            end
+        end
+        if loopNextBtn then
+            loopNextBtn:SetShown(isActive and true or false)
+            if isActive then
+                loopNextBtn:SetText(string.format(ko and "다음 지점 (%d/%d)" or "Next Stop (%d/%d)", active.currentIdx or 1, #active.nodes))
+            end
+        end
+        if loopStopBtn then
+            loopStopBtn:SetShown(isActive and true or false)
+            if isActive then
+                loopStopBtn:SetText(ko and "루프 중지" or "Stop Loop")
+            end
+        end
+        if updateLiveStatusStrip then pcall(updateLiveStatusStrip) end
+    end
+    ns.SyncLoopUI = syncLoopBar
+
+    local loopX = 0
+    for idx, def in ipairs(loopModeDefs) do
+        local lb = CreateFrame("Button", nil, loopBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        lb:SetSize(def.w, 22)
+        lb:SetPoint("LEFT", loopX, 0)
+        loopX = loopX + def.w + 4
+        if lb.SetBackdrop then ns.UIKit:ApplyBackdrop(lb) end
+        lb.label = lb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        lb.label:SetPoint("CENTER")
+        lb.def = def
+        lb:SetScript("OnEnter", function(self)
+            if self.SetBackdropBorderColor then self:SetBackdropBorderColor(unpack(Theme.accent)) end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L[self.def.lKey] or self.def.mode, unpack(Theme.accent))
+            GameTooltip:AddLine(L.loopTip or "", Theme.text[1], Theme.text[2], Theme.text[3], true)
+            GameTooltip:Show()
+        end)
+        lb:SetScript("OnLeave", function()
+            syncLoopBar()
+            GameTooltip:Hide()
+        end)
+        lb:SetScript("OnClick", function(self)
+            local pr = ns.PetsAndRouting
+            if pr and pr.SetLoopMode then pr.SetLoopMode(self.def.mode) end
+            syncLoopBar()
+        end)
+        loopModeButtons[idx] = lb
+    end
+
+    loopStopBtn = createMapFinderButton(loopBar, 76, 22, false, function()
+        local pr = ns.PetsAndRouting
+        if pr and pr.ClearLoop then pr.ClearLoop() end
+        syncLoopBar()
+    end)
+    loopStopBtn:SetPoint("RIGHT", loopBar, "RIGHT", 0, 0)
+    if ns.Skin and ns.Skin.Button then pcall(ns.Skin.Button, loopStopBtn, "red") end
+    if loopStopBtn.label then loopStopBtn.label:SetTextColor(1.0, 0.72, 0.70) end
+    loopStopBtn:Hide()
+
+    loopNextBtn = createMapFinderButton(loopBar, 192, 22, true, function()
+        local pr = ns.PetsAndRouting
+        if pr and pr.AdvanceLoop then pr.AdvanceLoop() end
+        syncLoopBar()
+    end)
+    loopNextBtn:SetPoint("LEFT", loopBar, "LEFT", 0, 0)
+    loopNextBtn:Hide()
+
+    loopGenBtn = createMapFinderButton(loopBar, 116, 22, true, function()
+        local pr = ns.PetsAndRouting
+        if pr and pr.StartLoop then
+            local mode = (pr.GetLoopMode and pr.GetLoopMode()) or "herb"
+            pr.StartLoop(mode)
+            syncLoopBar()
+        end
+    end)
+    loopGenBtn:SetPoint("RIGHT", loopBar, "RIGHT", 0, 0)
+    loopGenBtn:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.loopGenerate or "순환 루트 생성", unpack(Theme.accent))
+        GameTooltip:AddLine(L.loopTip or "", Theme.text[1], Theme.text[2], Theme.text[3], true)
+        GameTooltip:Show()
+    end)
+    loopGenBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    uiPanel.loopBar = loopBar
+    uiPanel.loopGenBtn = loopGenBtn
+    uiPanel.loopNextBtn = loopNextBtn
+    uiPanel.loopStopBtn = loopStopBtn
+
+    uiPanel.syncToolbarTexts = function()
+        styleWishBtn()
+        syncLoopBar()
+    end
+    uiPanel.syncToolbarTexts()
+
     local petChipBar = CreateFrame("Frame", nil, uiPanel)
-    petChipBar:SetPoint("TOPLEFT", uiPanel, "TOPLEFT", 12, -88)
+    petChipBar:SetPoint("TOPLEFT", uiPanel, "TOPLEFT", 12, -140)
     petChipBar:SetSize(344, 20)
     petChipBar:Hide()
     local petChipDefs = {
@@ -1206,13 +1615,14 @@ function EntityExplorerPanel.init()
     end
 
     local listFrame = CreateFrame("Frame", nil, uiPanel)
-    listFrame:SetPoint("TOPLEFT", uiPanel, "TOPLEFT", 12, -90)
-    listFrame:SetPoint("BOTTOMRIGHT", uiPanel, "BOTTOMRIGHT", -12, 28)
+    listFrame:SetPoint("TOPLEFT", uiPanel, "TOPLEFT", 12, -142)
+    listFrame:SetPoint("BOTTOMRIGHT", uiPanel, "BOTTOMRIGHT", -12, 50)
     uiPanel.updatePetChips = function(show)
         petChipBar:SetShown(show == true)
+        uiPanel:SetHeight(show and 490 or 466)
         listFrame:ClearAllPoints()
-        listFrame:SetPoint("TOPLEFT", uiPanel, "TOPLEFT", 12, show and -112 or -90)
-        listFrame:SetPoint("BOTTOMRIGHT", uiPanel, "BOTTOMRIGHT", -12, 28)
+        listFrame:SetPoint("TOPLEFT", uiPanel, "TOPLEFT", 12, show and -164 or -142)
+        listFrame:SetPoint("BOTTOMRIGHT", uiPanel, "BOTTOMRIGHT", -12, 50)
         if show then refreshPetChips() end
     end
     listFrame:EnableMouseWheel(true)
@@ -1297,15 +1707,21 @@ function EntityExplorerPanel.init()
     sliderWidget = CreateFrame("Slider", nil, listFrame, BackdropTemplateMixin and "BackdropTemplate" or nil)
     sliderWidget:SetPoint("TOPRIGHT", listFrame, "TOPRIGHT", 0, -2)
     sliderWidget:SetPoint("BOTTOMRIGHT", listFrame, "BOTTOMRIGHT", 0, 2)
-    sliderWidget:SetWidth(12)
+    sliderWidget:SetWidth(8)
     sliderWidget:SetOrientation("VERTICAL")
     if sliderWidget.SetBackdrop then
         sliderWidget:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-        sliderWidget:SetBackdropColor(0.071, 0.094, 0.122, 0.8)
+        sliderWidget:SetBackdropColor(0.055, 0.075, 0.098, 0.92)
     end
-    sliderWidget:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+    local flatThumb = sliderWidget:CreateTexture(nil, "ARTWORK")
+    flatThumb:SetTexture("Interface\\Buttons\\WHITE8X8")
+    flatThumb:SetSize(6, 28)
+    flatThumb:SetVertexColor(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.78)
+    sliderWidget:SetThumbTexture(flatThumb)
     sliderWidget:SetValueStep(1)
     sliderWidget:SetObeyStepOnDrag(true)
+    sliderWidget:SetScript("OnEnter", function() flatThumb:SetVertexColor(Theme.accent[1], Theme.accent[2], Theme.accent[3], 1.0) end)
+    sliderWidget:SetScript("OnLeave", function() flatThumb:SetVertexColor(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.78) end)
     sliderWidget:SetScript("OnValueChanged", function(_, v)
         v = math.floor(v + 0.5)
         if v ~= scrollOffset then
@@ -1314,11 +1730,160 @@ function EntityExplorerPanel.init()
         end
     end)
 
+    -- Persistent 1-row Live Status Strip (active pin/waypoint + loop + live rare)
+    local liveStrip = CreateFrame("Frame", "BayzUIMapFinderLiveStrip", uiPanel)
+    liveStrip:SetPoint("BOTTOMLEFT", uiPanel, "BOTTOMLEFT", 12, 24)
+    liveStrip:SetPoint("BOTTOMRIGHT", uiPanel, "BOTTOMRIGHT", -12, 24)
+    liveStrip:SetHeight(20)
+    uiPanel.liveStrip = liveStrip
+
+    local function makeStatusChip(parent, borderCol, bgCol, withClose, onClick, onClose)
+        local chip = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        chip:SetHeight(20)
+        if chip.SetBackdrop then
+            ns.UIKit:ApplyBackdrop(chip)
+            chip:SetBackdropColor(bgCol[1], bgCol[2], bgCol[3], 0.94)
+            chip:SetBackdropBorderColor(borderCol[1], borderCol[2], borderCol[3], 0.85)
+        end
+        chip.label = chip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        chip.label:SetPoint("LEFT", 6, 0)
+        chip.label:SetJustifyH("LEFT")
+        if chip.label.SetWordWrap then chip.label:SetWordWrap(false) end
+        chip.label:SetTextColor(borderCol[1], borderCol[2], borderCol[3])
+        if withClose then
+            local xBtn = CreateFrame("Button", nil, chip)
+            xBtn:SetSize(16, 16)
+            xBtn:SetPoint("RIGHT", -2, 0)
+            xBtn.t = xBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            xBtn.t:SetPoint("CENTER")
+            xBtn.t:SetText("×")
+            xBtn.t:SetTextColor(1.0, 0.65, 0.65)
+            xBtn:SetScript("OnEnter", function(s) s.t:SetTextColor(1, 1, 1) end)
+            xBtn:SetScript("OnLeave", function(s) s.t:SetTextColor(1.0, 0.65, 0.65) end)
+            xBtn:SetScript("OnClick", function() if onClose then onClose() end end)
+            chip.xBtn = xBtn
+            chip.label:SetPoint("RIGHT", xBtn, "LEFT", -2, 0)
+        else
+            chip.label:SetPoint("RIGHT", -6, 0)
+        end
+        chip:SetScript("OnClick", function() if onClick then onClick() end end)
+        chip:Hide()
+        return chip
+    end
+
+    local idleText = liveStrip:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    idleText:SetPoint("LEFT", 2, 0)
+    idleText:SetPoint("RIGHT", -2, 0)
+    idleText:SetJustifyH("LEFT")
+    liveStrip.idleText = idleText
+
+    local pinChip = makeStatusChip(liveStrip, { 0.45, 0.85, 0.96 }, { 0.08, 0.16, 0.22 }, true,
+        function()
+            if ns.selectedEntity then
+                local sp = ns.selectedEntity.spawns and ns.selectedEntity.spawns[ns.selectedSpawnIdx or 1]
+                local mID = sp and select(1, projectWorldSpawnToMap(sp, nil))
+                if mID then moveWorldMap(mID) end
+            end
+        end,
+        function() EntityExplorerPanel.clearPointedSpawn() end)
+
+    local loopChip = makeStatusChip(liveStrip, { 0.98, 0.82, 0.28 }, { 0.19, 0.15, 0.06 }, true,
+        function()
+            local pr = ns.PetsAndRouting
+            if pr and pr.AdvanceLoop then pr.AdvanceLoop() end
+            syncLoopBar()
+        end,
+        function()
+            local pr = ns.PetsAndRouting
+            if pr and pr.ClearLoop then pr.ClearLoop() end
+            syncLoopBar()
+        end)
+
+    local rareChip = makeStatusChip(liveStrip, { 0.84, 0.50, 1.00 }, { 0.18, 0.10, 0.24 }, false,
+        function()
+            local r = ns.RareAlertNotifier and ns.RareAlertNotifier.GetTrackedZoneRare and ns.RareAlertNotifier.GetTrackedZoneRare()
+            if r and r.entity and ns.SelectEntityOnMap then
+                ns.SelectEntityOnMap(r.entity, r.spawnIdx or 1)
+            elseif r and r.mapID and r.x and r.y and ns.PlanSmartRoute then
+                ns.PlanSmartRoute(r.mapID, r.x, r.y, r.name, { source = "BayzUI - Map Finder" })
+            end
+        end, nil)
+
+    updateLiveStatusStrip = function()
+        if not liveStrip then return end
+        local ko = ns.activeLocale == "koKR"
+        local shown = {}
+
+        -- 1. Active Waypoint/Pin chip
+        local pinMsg
+        if ns.selectedEntity then
+            local okN, nm = pcall(ns.GetLocalizedEntityName, ns.selectedEntity)
+            local label = (okN and type(nm) == "string" and nm ~= "") and nm or (ko and "핀" or "Pin")
+            local sp = ns.selectedEntity.spawns and ns.selectedEntity.spawns[ns.selectedSpawnIdx or 1]
+            local _, mx, my = sp and projectWorldSpawnToMap(sp, nil)
+            local coord = (mx and my) and string.format(" %.0f,%.0f", mx * 100, my * 100) or ""
+            local eta = (lastSmartFlight and lastSmartFlight.etaStr) and (" ✈" .. lastSmartFlight.etaStr) or ""
+            pinMsg = label .. coord .. eta
+        else
+            local mapID, ux, uy = readUserWaypoint()
+            if mapID and ux and uy then
+                local eta = (lastSmartFlight and lastSmartFlight.etaStr) and (" ✈" .. lastSmartFlight.etaStr) or ""
+                pinMsg = string.format("%s %.0f,%.0f%s", ko and "핀" or "Pin", ux * 100, uy * 100, eta)
+            end
+        end
+        if pinMsg then
+            pinChip.label:SetText(pinMsg)
+            pinChip:Show()
+            shown[#shown + 1] = pinChip
+        else
+            pinChip:Hide()
+        end
+
+        -- 2. Active Farming Loop chip
+        local pr = ns.PetsAndRouting
+        local activeLoop = pr and pr.GetActiveLoop and pr.GetActiveLoop() or nil
+        if activeLoop and type(activeLoop.nodes) == "table" and #activeLoop.nodes > 0 then
+            local mKey = activeLoop.mode == "herb" and "loopHerb" or activeLoop.mode == "ore" and "loopOre"
+                or activeLoop.mode == "rare" and "loopRare" or "loopPool"
+            local mName = L[mKey] or activeLoop.mode
+            loopChip.label:SetText(string.format("%s %d/%d", mName, activeLoop.currentIdx or 1, #activeLoop.nodes))
+            loopChip:Show()
+            shown[#shown + 1] = loopChip
+        else
+            loopChip:Hide()
+        end
+
+        -- 3. Live/Nearby Rare chip
+        local rare = ns.RareAlertNotifier and ns.RareAlertNotifier.GetTrackedZoneRare and ns.RareAlertNotifier.GetTrackedZoneRare()
+        if rare and rare.name then
+            rareChip.label:SetText((ko and "희귀: " or "Rare: ") .. rare.name)
+            rareChip:Show()
+            shown[#shown + 1] = rareChip
+        else
+            rareChip:Hide()
+        end
+
+        local n = #shown
+        idleText:SetShown(n == 0)
+        if n == 0 then
+            idleText:SetText(ko and "활성 핀 · 루프 · 제보 없음" or "No active pin, loop, or rare")
+            return
+        end
+        local gap = 4
+        local chipW = math.floor((344 - gap * (n - 1)) / n)
+        for i, c in ipairs(shown) do
+            c:ClearAllPoints()
+            c:SetWidth(chipW)
+            c:SetPoint("LEFT", liveStrip, "LEFT", (i - 1) * (chipW + gap), 0)
+        end
+    end
+
     statusRegion = uiPanel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    statusRegion:SetPoint("BOTTOMLEFT", uiPanel, "BOTTOMLEFT", 12, 8)
+    statusRegion:SetPoint("BOTTOMLEFT", uiPanel, "BOTTOMLEFT", 12, 6)
     statusRegion:SetPoint("RIGHT", uiPanel, "RIGHT", -12, 0)
     statusRegion:SetJustifyH("LEFT")
     statusRegion:SetTextColor(unpack(Theme.muted))
+    updateLiveStatusStrip()
 
     uiPanel:SetScript("OnShow", function()
         if _G.BayzUIWorldMapDock and _G.BayzUIWorldMapDock.CloseOthers then
@@ -1326,6 +1891,7 @@ function EntityExplorerPanel.init()
         end
         EntityExplorerPanel.positionPanel()
         EntityExplorerPanel.syncUITexts()
+        if updateLiveStatusStrip then pcall(updateLiveStatusStrip) end
     end)
     uiPanel:SetScript("OnHide", function()
         hasSearching = false
@@ -1374,6 +1940,7 @@ function EntityExplorerPanel.init()
             renderWorldTransitMarkers()
             if ns.RefreshQuestLogPins then ns.RefreshQuestLogPins() end
             if ns.RefreshServiceNpcPins then ns.RefreshServiceNpcPins() end
+            if ns.RefreshWishlistPins then pcall(ns.RefreshWishlistPins) end
         end
         local function onCanvasScaleChanged()
             local s = WorldMapFrame.GetCanvasScale and WorldMapFrame:GetCanvasScale()
@@ -1383,6 +1950,7 @@ function EntityExplorerPanel.init()
             if ns.RescaleTransitPins then ns.RescaleTransitPins() end
             if ns.RescaleQuestLogPins then ns.RescaleQuestLogPins() end
             if ns.RescaleServiceNpcPins then ns.RescaleServiceNpcPins() end
+            if ns.RescaleWishlistPins then pcall(ns.RescaleWishlistPins) end
         end
 
         do
@@ -1399,6 +1967,7 @@ function EntityExplorerPanel.init()
             renderWorldTransitMarkers()
             if ns.RefreshQuestLogPins then ns.RefreshQuestLogPins() end
             if ns.RefreshServiceNpcPins then ns.RefreshServiceNpcPins() end
+            if ns.RefreshWishlistPins then pcall(ns.RefreshWishlistPins) end
         end)
         WorldMapFrame:HookScript("OnSizeChanged", function()
             lastScale = nil
@@ -1406,6 +1975,7 @@ function EntityExplorerPanel.init()
             renderWorldTransitMarkers()
             if ns.RefreshQuestLogPins then ns.RefreshQuestLogPins() end
             if ns.RefreshServiceNpcPins then ns.RefreshServiceNpcPins() end
+            if ns.RefreshWishlistPins then pcall(ns.RefreshWishlistPins) end
         end)
     end
 
@@ -1427,6 +1997,11 @@ function EntityExplorerPanel.init()
             local sp = buildMapFinderSettingsFrame()
             sp:SetShown(not sp:IsShown())
             if sp:IsShown() then sp:Raise() end
+            return
+        elseif cmd == "paste" or cmd == "붙여넣기" then
+            if ns.OpenPasteRouteModal then
+                ns.OpenPasteRouteModal(rest ~= "" and rest or nil)
+            end
             return
         elseif cmd == "clear" then
             EntityExplorerPanel.clearPointedSpawn()
@@ -1617,6 +2192,739 @@ parentFrame:SetScript("OnEvent", function(self, event, addonName)
         EntityExplorerPanel.init()
     end
 end)
+
+function ns.SetSearchStatusText(msg)
+    if statusRegion and statusRegion.SetText and type(msg) == "string" then
+        pcall(statusRegion.SetText, statusRegion, msg)
+    end
+end
+
+local gatherObjectsByItem
+local function findGatherObjectsForItem(itemID)
+    if not gatherObjectsByItem then
+        gatherObjectsByItem = {}
+        for objID, itID in pairs(ns.GATHER_ITEM_BY_OBJECT or {}) do
+            local list = gatherObjectsByItem[itID]
+            if not list then
+                list = {}
+                gatherObjectsByItem[itID] = list
+            end
+            list[#list + 1] = objID
+        end
+    end
+    return gatherObjectsByItem[itemID]
+end
+
+local function pickBestSpawnIndex(spawns)
+    if type(spawns) ~= "table" or #spawns == 0 then return nil end
+    local pInst, pwx, pwy = EntityExplorerPanel.resolvePlayerWorldPosition()
+    local bestIdx, bestTier, bestDist = 1, 2, math.huge
+    for idx = 1, #spawns do
+        local sp = spawns[idx]
+        local sInst, swx, swy = EntityExplorerPanel.spawnWorldPosition(sp)
+        if sInst and swx and swy then
+            local tier = (pInst ~= nil and sInst == pInst) and 0 or 1
+            local dist = (tier == 0 and pwx and pwy) and ((swx - pwx) ^ 2 + (swy - pwy) ^ 2) or 0
+            if tier < bestTier or (tier == bestTier and dist < bestDist) then
+                bestIdx, bestTier, bestDist = idx, tier, dist
+            end
+        end
+    end
+    return bestIdx
+end
+
+function ns.ShowItemSource(itemID, itemName)
+    local secret = _G.issecretvalue
+    if secret and (secret(itemID) or secret(itemName)) then return false, "secret" end
+    itemID = tonumber(itemID)
+    if type(itemName) ~= "string" or itemName == "" then itemName = nil end
+
+    local idx = ns.EntityIndex and ns.EntityIndex()
+    local targetEntry, sourceKind
+
+    -- 1. Direct item row in compact BayzUIMapFinderData (vendor / drop locations; O(1) index, no full unpack)
+    if itemID and idx and idx.item and idx.item[itemID] then
+        local e = idx.item[itemID]
+        if ns.HasEntrySpawns and ns.HasEntrySpawns(e) or (type(e.spawns) == "table" and #e.spawns > 0) then
+            targetEntry = e
+            sourceKind = "item"
+        end
+    end
+
+    -- 2. Gatherable herb / ore object lookup via compact GATHER_ITEM_BY_OBJECT map
+    if not targetEntry and itemID and idx and idx.object then
+        local objIDs = findGatherObjectsForItem(itemID)
+        if objIDs then
+            local combined = {}
+            for _, objID in ipairs(objIDs) do
+                local oe = idx.object[objID]
+                if oe and (not ns.HasEntrySpawns or ns.HasEntrySpawns(oe)) then
+                    local spList = oe.spawns
+                    if type(spList) == "table" then
+                        for i = 1, #spList do
+                            combined[#combined + 1] = spList[i]
+                            if #combined >= 60 then break end
+                        end
+                    end
+                end
+                if #combined >= 60 then break end
+            end
+            if #combined > 0 then
+                local resolvedName = itemName
+                    or (C_Item and C_Item.GetItemNameByID and select(2, pcall(C_Item.GetItemNameByID, itemID)))
+                    or ("#" .. tostring(itemID))
+                targetEntry = {
+                    id = itemID,
+                    kind = "object",
+                    names = { enUS = resolvedName, koKR = resolvedName },
+                    spawns = combined,
+                }
+                sourceKind = "gather"
+            end
+        end
+    end
+
+    -- 3. Quest item drops / objects from QuestData
+    if not targetEntry and itemID and idx then
+        local qd = _G.BayzUIMapFinderQuestData
+        if type(qd) == "table" then
+            local combined = {}
+            local function collectFromIds(idList, bucket)
+                if type(idList) ~= "table" or type(bucket) ~= "table" then return end
+                for _, srcID in ipairs(idList) do
+                    local se = bucket[srcID]
+                    if se and (not ns.HasEntrySpawns or ns.HasEntrySpawns(se)) then
+                        local spList = se.spawns
+                        if type(spList) == "table" then
+                            for i = 1, #spList do
+                                combined[#combined + 1] = spList[i]
+                                if #combined >= 40 then break end
+                            end
+                        end
+                    end
+                    if #combined >= 40 then break end
+                end
+            end
+            collectFromIds(qd.itemDrops and qd.itemDrops[itemID], idx.npc)
+            collectFromIds(qd.itemObjects and qd.itemObjects[itemID], idx.object)
+            if #combined > 0 then
+                local resolvedName = itemName
+                    or (C_Item and C_Item.GetItemNameByID and select(2, pcall(C_Item.GetItemNameByID, itemID)))
+                    or ("#" .. tostring(itemID))
+                targetEntry = {
+                    id = itemID,
+                    kind = "item",
+                    names = { enUS = resolvedName, koKR = resolvedName },
+                    spawns = combined,
+                }
+                sourceKind = "drop"
+            end
+        end
+    end
+
+    -- 4. Shared vendor spots (BayzUI_Share vendors / seed)
+    if not targetEntry and itemID and idx and idx.npc and ns.Share then
+        local combined = {}
+        local function scanVendorTable(tbl)
+            if type(tbl) ~= "table" then return end
+            for k, v in pairs(tbl) do
+                if type(k) == "number" and type(v) == "table" then
+                    if v[itemID] then
+                        local ne = idx.npc[k]
+                        if ne and (not ns.HasEntrySpawns or ns.HasEntrySpawns(ne)) and type(ne.spawns) == "table" and ne.spawns[1] then
+                            combined[#combined + 1] = ne.spawns[1]
+                        end
+                    elseif k == itemID then
+                        for _, npcID in ipairs(v) do
+                            local ne = idx.npc[npcID]
+                            if ne and (not ns.HasEntrySpawns or ns.HasEntrySpawns(ne)) and type(ne.spawns) == "table" and ne.spawns[1] then
+                                combined[#combined + 1] = ne.spawns[1]
+                            end
+                        end
+                    end
+                end
+                if #combined >= 30 then break end
+            end
+        end
+        if type(ns.Share.Data) == "function" then
+            local okD, sd = pcall(ns.Share.Data)
+            if okD and type(sd) == "table" then scanVendorTable(sd.vendors) end
+        end
+        if #combined == 0 and type(ns.Share.Seed) == "function" then
+            local okS, seed = pcall(ns.Share.Seed, "vendors")
+            if okS then scanVendorTable(seed) end
+        end
+        if #combined > 0 then
+            local resolvedName = itemName
+                or (C_Item and C_Item.GetItemNameByID and select(2, pcall(C_Item.GetItemNameByID, itemID)))
+                or ("#" .. tostring(itemID))
+            targetEntry = {
+                id = itemID,
+                kind = "item",
+                names = { enUS = resolvedName, koKR = resolvedName },
+                spawns = combined,
+            }
+            sourceKind = "vendor"
+        end
+    end
+
+    local displayName = itemName
+        or (targetEntry and resolveLocalizedEntityName and resolveLocalizedEntityName(targetEntry))
+        or (itemID and C_Item and C_Item.GetItemNameByID and select(2, pcall(C_Item.GetItemNameByID, itemID)))
+        or (itemID and ("#" .. tostring(itemID)) or "")
+
+    if targetEntry and type(targetEntry.spawns) == "table" and #targetEntry.spawns > 0 then
+        local bestIdx = pickBestSpawnIndex(targetEntry.spawns) or 1
+        local bestSp = targetEntry.spawns[bestIdx]
+        local uiMapID, mx, my = projectWorldSpawnToMap(bestSp, nil)
+        ns.selectedEntity = targetEntry
+        ns.selectedSpawnIdx = bestIdx
+
+        if WorldMapFrame and not WorldMapFrame:IsShown() and C_Map and C_Map.OpenWorldMap and not ns.IsGamePadUI() and not inCombat() then
+            pcall(C_Map.OpenWorldMap, uiMapID)
+        end
+        if uiMapID then moveWorldMap(uiMapID) end
+        if uiMapID and mx and my then
+            ns.PlanSmartRoute(uiMapID, mx, my, displayName)
+        else
+            EntityExplorerPanel.setMapWaypointForSpawn(bestSp, displayName, "BayzUI - Map Finder", true)
+        end
+        if uiPanel and edit and displayName ~= "" then
+            uiPanel:Show()
+            edit:SetText(displayName)
+        end
+        renderActiveEntityMapPins()
+        return true, {
+            entry = targetEntry,
+            spawnIdx = bestIdx,
+            mapID = uiMapID,
+            x = mx,
+            y = my,
+            name = displayName,
+            sourceKind = sourceKind,
+        }
+    end
+
+    if uiPanel and edit and displayName ~= "" then
+        if WorldMapFrame and not WorldMapFrame:IsShown() and C_Map and C_Map.OpenWorldMap and not ns.IsGamePadUI() and not inCombat() then
+            pcall(C_Map.OpenWorldMap)
+        end
+        uiPanel:Show()
+        edit:SetText(displayName)
+    end
+    if ns.ChatPrint and displayName ~= "" then
+        ns.ChatPrint(string.format(L.itemSourceNotFound or "No location data found for item: %s", displayName))
+    end
+    return false, "not_found"
+end
+
+-- ==========================================================================
+-- Bulk Coordinate Paste & Route Queue (/bzmf paste)
+-- ==========================================================================
+local pasteModal
+local pasteRoute
+local pasteTicker
+local pasteZoneCache
+
+local function buildPasteZoneCache()
+    if pasteZoneCache then return pasteZoneCache end
+    pasteZoneCache = {}
+    local function regName(name, mapID)
+        if type(name) ~= "string" or name == "" or type(mapID) ~= "number" or mapID <= 0 then return end
+        local key = lower(name)
+        if key ~= "" and not pasteZoneCache[key] then
+            pasteZoneCache[key] = mapID
+        end
+    end
+    if C_Map and C_Map.GetMapChildrenInfo then
+        for _, rootID in ipairs({ 946, 947, 1414, 1415 }) do
+            local ok, children = pcall(C_Map.GetMapChildrenInfo, rootID, nil, true)
+            if ok and type(children) == "table" then
+                for _, info in ipairs(children) do
+                    if type(info) == "table" and info.mapID and info.name then
+                        regName(info.name, info.mapID)
+                    end
+                end
+            end
+        end
+    end
+    if C_Map and C_Map.GetMapInfo and type(ns.ZONE_BOUNDS_BY_ID) == "table" then
+        for mapID, b in pairs(ns.ZONE_BOUNDS_BY_ID) do
+            if type(mapID) == "number" then
+                local ok, info = pcall(C_Map.GetMapInfo, mapID)
+                if ok and type(info) == "table" and info.name then
+                    regName(info.name, mapID)
+                end
+                if type(b) == "table" then
+                    if type(b.name) == "string" then regName(b.name, mapID) end
+                    if type(b.en) == "string" then regName(b.en, mapID) end
+                end
+            end
+        end
+    end
+    if type(ns.ZONE_NAME_TO_MAP_ID) == "table" then
+        for name, mapID in pairs(ns.ZONE_NAME_TO_MAP_ID) do
+            regName(name, mapID)
+        end
+    end
+    return pasteZoneCache
+end
+
+local function resolvePasteZoneMapID(zoneText)
+    if type(zoneText) ~= "string" then return nil end
+    local trimmed = zoneText:gsub("^%s+", ""):gsub("%s+$", "")
+    if trimmed == "" then return nil end
+    local cache = buildPasteZoneCache()
+    local key = lower(trimmed)
+    if cache[key] then return cache[key] end
+    for nameKey, mapID in pairs(cache) do
+        if nameKey:find(key, 1, true) or key:find(nameKey, 1, true) then
+            return mapID
+        end
+    end
+    return nil
+end
+
+local function currentFallbackMapID()
+    if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() and WorldMapFrame.GetMapID then
+        local ok, id = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
+        if ok and type(id) == "number" and id > 0 then
+            if not (C_Map and C_Map.CanSetUserWaypointOnMap) or select(2, pcall(C_Map.CanSetUserWaypointOnMap, id)) ~= false then
+                return id
+            end
+        end
+    end
+    if C_Map and C_Map.GetBestMapForUnit then
+        local ok, id = pcall(C_Map.GetBestMapForUnit, "player")
+        if ok and type(id) == "number" and id > 0 then return id end
+    end
+    return nil
+end
+
+function ns.ParseCoordinateLines(text, defaultMapID)
+    local out = {}
+    if type(text) ~= "string" or text == "" then return out end
+    local fallbackID = (type(defaultMapID) == "number" and defaultMapID > 0) and defaultMapID or currentFallbackMapID()
+    local stopIndex = 0
+    for rawLine in text:gmatch("[^\r\n]+") do
+        local line = rawLine:gsub("^%s+", ""):gsub("%s+$", "")
+        if line ~= "" and line:sub(1, 1) ~= "#" and line:sub(1, 2) ~= "--" then
+            local body = line:gsub("^/[%a]+%s+", "")
+            local explicitMapID
+            local hashID, afterHash = body:match("^#(%d+)%s+(.+)$")
+            if hashID then
+                explicitMapID = tonumber(hashID)
+                body = afterHash
+            end
+            local xStart, yEnd, xStr, yStr = body:find("(%d+%.?%d*)%s*[,%s]+%s*(%d+%.?%d*)")
+            if xStart then
+                local xPct = tonumber(xStr)
+                local yPct = tonumber(yStr)
+                if xPct and yPct and xPct >= 0 and xPct <= 100 and yPct >= 0 and yPct <= 100 then
+                    local prefix = body:sub(1, xStart - 1):gsub("^%s+", ""):gsub("[%s,:;%-]+$", "")
+                    local suffix = body:sub(yEnd + 1):gsub("^[%s,:;%-]+", ""):gsub("%s+$", "")
+                    local mapID = explicitMapID
+                    local zoneName
+                    if not mapID and prefix ~= "" then
+                        local resolved = resolvePasteZoneMapID(prefix)
+                        if resolved then
+                            mapID = resolved
+                            zoneName = prefix
+                        end
+                    end
+                    mapID = mapID or fallbackID
+                    stopIndex = stopIndex + 1
+                    local labelText = suffix
+                    if labelText == "" then
+                        if not zoneName and prefix ~= "" then
+                            labelText = prefix
+                        elseif zoneName then
+                            labelText = zoneName
+                        else
+                            labelText = string.format(L.pasteDefaultStopFmt or "Waypoint #%d", stopIndex)
+                        end
+                    end
+                    if not zoneName and mapID and C_Map and C_Map.GetMapInfo then
+                        local okI, info = pcall(C_Map.GetMapInfo, mapID)
+                        if okI and type(info) == "table" and type(info.name) == "string" then
+                            zoneName = info.name
+                        end
+                    end
+                    out[#out + 1] = {
+                        mapID = mapID,
+                        x = xPct / 100,
+                        y = yPct / 100,
+                        xPct = xPct,
+                        yPct = yPct,
+                        zone = zoneName,
+                        label = labelText,
+                    }
+                end
+            end
+        end
+    end
+    return out
+end
+
+local function syncPasteModalStatus()
+    if not (pasteModal and pasteModal.status) then return end
+    if pasteRoute and pasteRoute.list and pasteRoute.list[pasteRoute.index] then
+        local stop = pasteRoute.list[pasteRoute.index]
+        pasteModal.status:SetText(string.format(
+            L.pasteActiveFmt or "Active [%d/%d]: %s (%.1f, %.1f)",
+            pasteRoute.index, #pasteRoute.list, stop.label or "", stop.xPct or 0, stop.yPct or 0))
+        pasteModal.status:SetTextColor(0.337, 0.784, 0.588)
+        if pasteModal.nextBtn then pasteModal.nextBtn:SetEnabled(true) end
+        if pasteModal.clearBtn then pasteModal.clearBtn:SetEnabled(true) end
+    else
+        pasteModal.status:SetText(L.pasteIdle or "Paste coordinates above and click Start Route.")
+        pasteModal.status:SetTextColor(unpack(Theme.muted))
+        if pasteModal.nextBtn then pasteModal.nextBtn:SetEnabled(false) end
+        if pasteModal.clearBtn then pasteModal.clearBtn:SetEnabled(false) end
+    end
+end
+
+local function stopPasteTicker()
+    if pasteTicker then
+        pasteTicker:SetScript("OnUpdate", nil)
+        pasteTicker:Hide()
+    end
+end
+
+local function activatePasteStop(idx, announce)
+    if not (pasteRoute and pasteRoute.list) then return false end
+    local stop = pasteRoute.list[idx]
+    if not stop then return false end
+    pasteRoute.index = idx
+    local total = #pasteRoute.list
+    local fullLabel = string.format("[%d/%d] %s", idx, total, stop.label or "")
+    if stop.mapID then
+        ns.PlanSmartRoute(stop.mapID, stop.x, stop.y, fullLabel, { silent = true, source = "BayzUI - Map Finder" })
+    elseif ns.SetWaypointArrowLabel then
+        ns.SetWaypointArrowLabel(fullLabel, "BayzUI - Map Finder")
+    end
+    local arrow = _G.BayzUI_WaypointArrow
+    if type(arrow) == "table" and type(arrow.Refresh) == "function" then
+        pcall(arrow.Refresh)
+    end
+    syncPasteModalStatus()
+    if announce and ns.ChatPrint then
+        ns.ChatPrint(string.format(
+            L.pasteStartedFmt or "Route queued (%d stops). Active: [%d/%d] %s (%.1f, %.1f)",
+            total, idx, total, stop.label or "", stop.xPct or 0, stop.yPct or 0))
+    end
+    return true
+end
+
+local function ensurePasteTicker()
+    if pasteTicker then return pasteTicker end
+    local f = CreateFrame("Frame")
+    f:Hide()
+    pasteTicker = f
+    return f
+end
+
+local function startPasteTicker()
+    local f = ensurePasteTicker()
+    local acc = 0
+    f:Show()
+    f:SetScript("OnUpdate", function(_, elapsed)
+        acc = acc + (elapsed or 0)
+        if acc < 0.4 then return end
+        acc = 0
+        if not (pasteRoute and pasteRoute.list) then
+            stopPasteTicker()
+            return
+        end
+        local stop = pasteRoute.list[pasteRoute.index]
+        if not (stop and stop.mapID and C_Map and C_Map.GetPlayerMapPosition) then return end
+        local okPos, pos = pcall(C_Map.GetPlayerMapPosition, stop.mapID, "player")
+        if not (okPos and pos and pos.GetXY) then return end
+        local px, py = pos:GetXY()
+        if issecretvalue and (issecretvalue(px) or issecretvalue(py)) then return end
+        if type(px) ~= "number" or type(py) ~= "number" or (px == 0 and py == 0) then return end
+
+        local arrived = false
+        if C_Map.GetWorldPosFromMapPos and CreateVector2D then
+            local ok1, c1, w1 = pcall(C_Map.GetWorldPosFromMapPos, stop.mapID, CreateVector2D(px, py))
+            local ok2, c2, w2 = pcall(C_Map.GetWorldPosFromMapPos, stop.mapID, CreateVector2D(stop.x, stop.y))
+            if ok1 and ok2 and c1 and c1 == c2 and w1 and w2 then
+                local wx1, wy1 = w1:GetXY()
+                local wx2, wy2 = w2:GetXY()
+                if not (issecretvalue and (issecretvalue(wx1) or issecretvalue(wy1) or issecretvalue(wx2) or issecretvalue(wy2)))
+                    and type(wx1) == "number" and type(wy1) == "number" and type(wx2) == "number" and type(wy2) == "number" then
+                    local dx, dy = wx1 - wx2, wy1 - wy2
+                    arrived = (dx * dx + dy * dy) <= (28 * 28)
+                end
+            end
+        end
+        if not arrived then
+            local dx, dy = px - stop.x, py - stop.y
+            arrived = (dx * dx + dy * dy) <= (0.015 * 0.015)
+        end
+        if arrived then
+            ns.AdvancePasteRoute()
+        end
+    end)
+end
+
+function ns.GetActivePasteRoute()
+    return pasteRoute
+end
+
+function ns.ClearPasteRoute(silent)
+    local had = pasteRoute ~= nil
+    pasteRoute = nil
+    stopPasteTicker()
+    if had and not silent then
+        EntityExplorerPanel.removeActiveUserWaypoint()
+        if ns.ChatPrint then
+            ns.ChatPrint(L.pasteCleared or "Coordinate route queue cleared.")
+        end
+    end
+    syncPasteModalStatus()
+    return had
+end
+
+function ns.AdvancePasteRoute()
+    if not (pasteRoute and pasteRoute.list) then return false end
+    local nextIdx = (pasteRoute.index or 0) + 1
+    if nextIdx > #pasteRoute.list then
+        pasteRoute = nil
+        stopPasteTicker()
+        EntityExplorerPanel.removeActiveUserWaypoint()
+        if ns.ChatPrint then
+            ns.ChatPrint(L.pasteDone or "All queued waypoints completed!")
+        end
+        syncPasteModalStatus()
+        return false
+    end
+    activatePasteStop(nextIdx, false)
+    local stop = pasteRoute.list[nextIdx]
+    if stop and ns.ChatPrint then
+        ns.ChatPrint(string.format("[%d/%d] %s (%.1f, %.1f)", nextIdx, #pasteRoute.list, stop.label or "", stop.xPct or 0, stop.yPct or 0))
+    end
+    return true
+end
+
+function ns.StartPasteRoute(waypoints)
+    if type(waypoints) ~= "table" or #waypoints == 0 then return false end
+    pasteRoute = { list = waypoints, index = 1 }
+    activatePasteStop(1, true)
+    startPasteTicker()
+    return true
+end
+
+function ns.RefreshPasteModalTexts()
+    if not pasteModal then return end
+    if pasteModal.title then pasteModal.title:SetText(L.pasteTitle or "Coordinate Paste & Route Queue") end
+    if pasteModal.hint then pasteModal.hint:SetText(L.pasteHint or "") end
+    if pasteModal.placeholder then pasteModal.placeholder:SetText(L.pastePlaceholder or "") end
+    if pasteModal.startBtn and pasteModal.startBtn.label then pasteModal.startBtn.label:SetText(L.pasteStart or "Start Route") end
+    if pasteModal.nextBtn and pasteModal.nextBtn.label then pasteModal.nextBtn.label:SetText(L.pasteNext or "Next") end
+    if pasteModal.clearBtn and pasteModal.clearBtn.label then pasteModal.clearBtn.label:SetText(L.pasteClear or "Clear") end
+    syncPasteModalStatus()
+end
+
+local function makePasteActionButton(parent, w, h, tone, onClick)
+    local btn = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    btn:SetSize(w, h)
+    btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    btn.label:SetPoint("CENTER", 0, 0)
+    btn.label:SetTextColor(1, 1, 1)
+    if btn.SetBackdrop then
+        ns.UIKit:ApplyBackdrop(btn)
+        btn:SetBackdropColor(unpack(Theme.bgSub))
+        btn:SetBackdropBorderColor(unpack(Theme.border))
+    end
+    if ns.Skin and ns.Skin.Button then ns.Skin.Button(btn, tone) end
+    btn:SetScript("OnClick", onClick)
+    return btn
+end
+
+local function ensurePasteModal()
+    if pasteModal then return pasteModal end
+    local f = CreateFrame("Frame", "BayzUIMapFinderPasteModal", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(430, 286)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    f:SetFrameStrata("DIALOG")
+    f:SetFrameLevel(220)
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    if f.SetBackdrop then
+        ns.UIKit:ApplyBackdrop(f, 1, 1)
+        f:SetBackdropColor(unpack(Theme.bg))
+        f:SetBackdropBorderColor(unpack(Theme.accent))
+    end
+    if ns.Skin and ns.Skin.Window then ns.Skin.Window(f) end
+    if type(UISpecialFrames) == "table" then
+        local listed = false
+        for i = 1, #UISpecialFrames do
+            if UISpecialFrames[i] == "BayzUIMapFinderPasteModal" then listed = true; break end
+        end
+        if not listed then UISpecialFrames[#UISpecialFrames + 1] = "BayzUIMapFinderPasteModal" end
+    end
+
+    local headerBand = f:CreateTexture(nil, "BACKGROUND")
+    headerBand:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+    headerBand:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
+    headerBand:SetHeight(32)
+    headerBand:SetColorTexture(0.090, 0.129, 0.165, 0.98)
+
+    local headerLine = f:CreateTexture(nil, "BORDER")
+    headerLine:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -33)
+    headerLine:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -33)
+    headerLine:SetHeight(2)
+    headerLine:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.90)
+
+    local dragBar = CreateFrame("Frame", nil, f)
+    dragBar:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+    dragBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -32, -1)
+    dragBar:SetHeight(32)
+    dragBar:EnableMouse(true)
+    dragBar:RegisterForDrag("LeftButton")
+    dragBar:SetScript("OnDragStart", function() f:StartMoving() end)
+    dragBar:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
+
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.title:SetPoint("TOPLEFT", 14, -10)
+    f.title:SetPoint("RIGHT", f, "TOPRIGHT", -36, -10)
+    f.title:SetJustifyH("LEFT")
+    f.title:SetTextColor(unpack(Theme.accent))
+    if ns.Skin and ns.Skin.Header then ns.Skin.Header(f, headerLine, headerBand) end
+
+    local look = rawget(_G, "BayzUILook")
+    local closeBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    closeBtn:SetSize(22, 22)
+    closeBtn:SetPoint("TOPRIGHT", -6, -6)
+    closeBtn.label = closeBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    closeBtn.label:SetPoint("CENTER", 0, 0)
+    closeBtn.label:SetText("X")
+    closeBtn.label:SetTextColor(1, 1, 1)
+    if closeBtn.SetBackdrop then
+        ns.UIKit:ApplyBackdrop(closeBtn)
+        closeBtn:SetBackdropColor(0.227, 0.110, 0.118, 0.96)
+        closeBtn:SetBackdropBorderColor(0.878, 0.388, 0.361, 1.0)
+    end
+    if ns.Skin and ns.Skin.Button then ns.Skin.Button(closeBtn, "red") end
+    if look and look.ControlIcon then look.ControlIcon(closeBtn, "close", 12, closeBtn.label, true) end
+    closeBtn:HookScript("OnEnter", function(self)
+        if not self.__bzSkinFace and self.SetBackdropBorderColor then self:SetBackdropBorderColor(1, 0.55, 0.55, 1) end
+    end)
+    closeBtn:HookScript("OnLeave", function(self)
+        if not self.__bzSkinFace and self.SetBackdropBorderColor then self:SetBackdropBorderColor(0.878, 0.388, 0.361, 1.0) end
+    end)
+    closeBtn:SetScript("OnClick", function() f:Hide() end)
+    f.closeBtn = closeBtn
+
+    f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.hint:SetPoint("TOPLEFT", 14, -42)
+    f.hint:SetPoint("TOPRIGHT", -14, -42)
+    f.hint:SetJustifyH("LEFT")
+    f.hint:SetWordWrap(true)
+    f.hint:SetTextColor(unpack(Theme.muted))
+
+    local box = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    box:SetPoint("TOPLEFT", 14, -68)
+    box:SetPoint("TOPRIGHT", -14, -68)
+    box:SetHeight(144)
+    if box.SetBackdrop then
+        ns.UIKit:ApplyBackdrop(box, 1, 1)
+        box:SetBackdropColor(0.047, 0.067, 0.086, 0.96)
+        box:SetBackdropBorderColor(unpack(Theme.border))
+    end
+    if ns.Skin and ns.Skin.Input then ns.Skin.Input(box) end
+
+    local scroll = CreateFrame("ScrollFrame", nil, box)
+    scroll:SetPoint("TOPLEFT", 4, -4)
+    scroll:SetPoint("BOTTOMRIGHT", -14, 4)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local range = self:GetVerticalScrollRange() or 0
+        local cur = self:GetVerticalScroll() or 0
+        self:SetVerticalScroll(math.max(0, math.min(range, cur - delta * 32)))
+    end)
+    if ns.GamePad and ns.GamePad.AttachScrollFrameBar then
+        f.scrollBar = ns.GamePad.AttachScrollFrameBar(scroll, {
+            parent = box, anchor = box, rightOffset = -2, topOffset = -3, bottomOffset = 3,
+            color = Theme.accent,
+        })
+    end
+
+    local eb = CreateFrame("EditBox", nil, scroll)
+    eb:SetWidth(380)
+    eb:SetHeight(136)
+    eb:SetMultiLine(true)
+    eb:SetFontObject(ChatFontNormal or "GameFontHighlightSmall")
+    eb:SetTextColor(unpack(Theme.text))
+    eb:SetTextInsets(4, 4, 2, 2)
+    eb:SetAutoFocus(false)
+    eb:SetMaxLetters(0)
+    scroll:SetScrollChild(eb)
+    f.editBox = eb
+
+    local ph = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    ph:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -8)
+    ph:SetPoint("RIGHT", box, "RIGHT", -16, 0)
+    ph:SetJustifyH("LEFT")
+    ph:SetWordWrap(true)
+    f.placeholder = ph
+
+    local function syncPlaceholder()
+        ph:SetShown((eb:GetText() or "") == "" and not eb:HasFocus())
+    end
+    eb:SetScript("OnTextChanged", syncPlaceholder)
+    eb:SetScript("OnEditFocusGained", syncPlaceholder)
+    eb:SetScript("OnEditFocusLost", syncPlaceholder)
+    eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    box:EnableMouse(true)
+    box:SetScript("OnMouseDown", function() eb:SetFocus() end)
+
+    f.status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.status:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 2, -8)
+    f.status:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", -2, -8)
+    f.status:SetJustifyH("LEFT")
+    if f.status.SetWordWrap then f.status:SetWordWrap(false) end
+
+    f.startBtn = makePasteActionButton(f, 134, 24, "green", function()
+        local waypoints = ns.ParseCoordinateLines(eb:GetText() or "")
+        if #waypoints == 0 then
+            f.status:SetText(L.pasteNoneFound or "No valid coordinates found.")
+            f.status:SetTextColor(unpack(Theme.warn))
+            return
+        end
+        ns.StartPasteRoute(waypoints)
+    end)
+    f.startBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 14)
+
+    f.nextBtn = makePasteActionButton(f, 116, 24, "blue", function()
+        ns.AdvancePasteRoute()
+    end)
+    f.nextBtn:SetPoint("LEFT", f.startBtn, "RIGHT", 8, 0)
+
+    f.clearBtn = makePasteActionButton(f, 116, 24, "red", function()
+        ns.ClearPasteRoute(false)
+    end)
+    f.clearBtn:SetPoint("LEFT", f.nextBtn, "RIGHT", 8, 0)
+
+    f:Hide()
+    pasteModal = f
+    ns.RefreshPasteModalTexts()
+    return f
+end
+
+function ns.OpenPasteRouteModal(prefillText)
+    local f = ensurePasteModal()
+    ns.RefreshPasteModalTexts()
+    if type(prefillText) == "string" and prefillText ~= "" then
+        f.editBox:SetText(prefillText)
+    end
+    f:Show()
+    if f.Raise then f:Raise() end
+    if f.editBox and f.editBox.SetFocus then pcall(f.editBox.SetFocus, f.editBox) end
+    return f
+end
 
 ns.ApplyWaypointForSpawn = EntityExplorerPanel.setMapWaypointForSpawn
 ns.ClearUserWaypointPin = EntityExplorerPanel.removeActiveUserWaypoint

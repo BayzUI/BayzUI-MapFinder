@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=18610,kind="item",names={enUS="Keen Machete"},flags=0,spawns={[[{1,10115.9,1167.52,1314.17}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=18611,kind="item",names={enUS="Gnarlpine Leggings"},flags=0,spawns={[[{1,9907.52,393.76,1309.78}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=18612,kind="item",names={enUS="Bloody Chain Boots"},flags=0,spawns={[[{1,10652.1,2065.57,1330.61}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=20072,kind="item",names={enUS="D
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=20073,kind="item",names={enUS="Cloak of the Honor Guard"},flags=0,spawns={[[{0,-1218.48,-2521.56,21.92}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=20075,kind="item",names={enUS="Recipe: Heavy Crocolisk Stew"},flags=0,spawns={[[{1,-3117.45,-2902.0,34.07}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=20085,kind="item",names={enUS="Arcane Shard"},flags=0,spawns={[[{109,-646.48,122.12,-90.83}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

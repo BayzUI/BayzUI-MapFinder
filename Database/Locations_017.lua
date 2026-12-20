@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=5734,kind="npc",names={enUS="Apothecary Keever"},flags=0,spawns={[[{0,1402.29,364.75,-84.87}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=5735,kind="npc",names={enUS="Caged Human Female"},flags=0,spawns={[[{0,1401.93,361.82,-84.87},{0,1405.82,375.38,-84.87}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=5736,kind="npc",names={enUS="Caged Human Male"},flags=0,spawns={[[{0,1404.78,378.4,-84.87},{0,1400.85,363.24,-84.87}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7138,kind="npc",names={enUS="Iro
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7139,kind="npc",names={enUS="Irontree Stomper"},flags=0,spawns={[[{1,6322.5,-1148.18,373.97},{1,6360.44,-1189.23,379.08},{1,6388.32,-1163.12,386.19},{1,6426.08,-1191.06,391.62},{1,6337.84,-1265.63,374.89},{1,6302.59,-1319.32,373.32},{1,6419.94,-1252.67,382.52},{1,6443.62,-1203.12,394.22},{1,6393.12,-1291.56,377.6},{1,6322.83,-1275.87,374.62},{1,6210.11,-1005.02,392.14},{1,6171.5,-1044.39,384.75},{1,6119.57,-1109.19,378.74},{1,6257.05,-1065.37,374.9},{1,6216.82,-1048.38,384.1},{1,6017.84,-1223.8,376.05},{1,6060.92,-1117.6,386.15},{1,5989.62,-1147.5,385.85},{1,6015.49,-1142.91,383.07},{1,6157.03,-1334.67,379.8},{1,6177.76,-1290.55,375.69},{1,6191.48,-1378.7,379.82},{1,6206.94,-1335.38,374.45},{1,6228.56,-1410.84,373.01},{1,6285.6,-1418.8,370.49},{1,6319.65,-1381.95,370.72}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7149,kind="npc",names={enUS="Withered Protector"},flags=0,spawns={[[{1,6177.0,-1322.46,376.75}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=7153,kind="npc",names={enUS="Deadwood Warrior"},flags=0,spawns={[[{1,3753.17,-1217.82,209.75},{1,3607.32,-1039.43,220.98},{1,3609.52,-1156.05,215.7},{1,3621.24,-1214.55,217.54},{1,3570.23,-1127.83,219.99},{1,3646.26,-1174.93,211.02},{1,3583.42,-1159.47,220.83},{1,3540.49,-1123.77,221.58},{1,3529.01,-1104.07,223.72},{1,3531.52,-1151.99,222.03},{1,3712.55,-1018.3,228.07},{1,3649.36,-1137.83,208.63},{1,3664.73,-1167.42,209.0},{1,3628.7,-1174.01,211.21},{1,3629.53,-1140.75,210.61},{1,3724.62,-1162.0,207.66},{1,3710.73,-1113.61,209.03}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

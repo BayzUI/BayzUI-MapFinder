@@ -247,6 +247,69 @@ function WorldMapCanvasEnhancer.raisePin(pin) WorldMapCanvasEnhancer.mapPinFront
 
 function WorldMapCanvasEnhancer.lowerPin() end
 
+local WORLD_BUFF_NAMES = {
+    ony  = { ko = "오닉시아", en = "Onyxia" },
+    nef  = { ko = "네파리안", en = "Nefarian" },
+    zg   = { ko = "잔달라", en = "Zandalar" },
+    rend = { ko = "렌드", en = "Warchief's Blessing" },
+}
+
+function WorldMapCanvasEnhancer.formatWorldBuffTimers()
+    local share = ns.Share or _G.BayzUI_Share
+    if type(share) ~= "table" or type(share.GetWorldBuffTimers) ~= "function" then return nil end
+    local ok, raw = pcall(share.GetWorldBuffTimers)
+    if not ok or type(raw) ~= "table" then return nil end
+    local isKo = ns.activeLocale == "koKR"
+    local nowTs = (type(GetServerTime) == "function" and GetServerTime()) or (type(time) == "function" and time()) or 0
+    local lines = {}
+    local function addEntry(key, rec)
+        if type(rec) ~= "table" then return end
+        local buffKey = tostring(rec.buff or rec.kind or rec.id or key or ""):lower()
+        local labelDef = WORLD_BUFF_NAMES[buffKey]
+        local label = (labelDef and (isKo and labelDef.ko or labelDef.en)) or rec.name or buffKey
+        if not label or label == "" then return end
+        local droppedAt = tonumber(rec.droppedAt or rec.t or rec.time or rec.at)
+        local remaining = tonumber(rec.remaining or rec.cdLeft)
+        local layer = tonumber(rec.layer or rec.z)
+        local timePart
+        if remaining and remaining > 0 then
+            local hrs = math.floor(remaining / 3600)
+            local mins = math.floor((remaining % 3600) / 60)
+            if hrs > 0 then
+                timePart = isKo and string.format("%d시간 %d분 남음", hrs, mins) or string.format("%dh %dm left", hrs, mins)
+            else
+                timePart = isKo and string.format("%d분 남음", mins) or string.format("%dm left", mins)
+            end
+        elseif droppedAt and droppedAt > 0 and nowTs >= droppedAt then
+            local ago = nowTs - droppedAt
+            if ago > 21600 then return end
+            local hrs = math.floor(ago / 3600)
+            local mins = math.floor((ago % 3600) / 60)
+            if hrs > 0 then
+                timePart = isKo and string.format("%d시간 %d분 전", hrs, mins) or string.format("%dh %dm ago", hrs, mins)
+            elseif mins >= 1 then
+                timePart = isKo and string.format("%d분 전", mins) or string.format("%dm ago", mins)
+            else
+                timePart = isKo and "방금" or "just now"
+            end
+        end
+        if not timePart then return end
+        local layerStr = (layer and layer > 0) and (isKo and (" · 위상 #" .. math.floor(layer)) or (" · Layer #" .. math.floor(layer))) or ""
+        lines[#lines + 1] = label .. " " .. timePart .. layerStr
+    end
+    if raw[1] ~= nil then
+        for i = 1, #raw do addEntry(i, raw[i]) end
+    else
+        local keys = {}
+        for k in pairs(raw) do keys[#keys + 1] = k end
+        table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+        for _, k in ipairs(keys) do addEntry(k, raw[k]) end
+    end
+    if #lines == 0 then return nil end
+    return lines
+end
+ns.FormatWorldBuffTimers = WorldMapCanvasEnhancer.formatWorldBuffTimers
+
 local mapCoordsFrame
 function WorldMapCanvasEnhancer.refreshMapCoordsVisibility()
     if not mapCoordsFrame then return end
@@ -307,11 +370,32 @@ function WorldMapCanvasEnhancer.initializeMapCoordOverlay()
         end
     end)
     windowFrame:SetScript("OnEnter", function(self)
+        if self.lookRim and self.lookRim.SetLit then
+            self.lookRim:SetLit(true)
+        elseif self.SetBackdropBorderColor then
+            self:SetBackdropBorderColor(Theme.accent[1], Theme.accent[2], Theme.accent[3], 1.0)
+        end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText(L.coordsMoveTip or "Drag to move · Right-click: back to the default place", 1, 1, 1, 1, true)
+        local wbLines = WorldMapCanvasEnhancer.formatWorldBuffTimers()
+        if wbLines and #wbLines > 0 then
+            local header = ns.activeLocale == "koKR" and "월드 버프 타이머" or "World Buff Timers"
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(header, 1, 0.84, 0.30)
+            for _, line in ipairs(wbLines) do
+                GameTooltip:AddLine("· " .. line, 0.85, 0.94, 0.98)
+            end
+        end
         GameTooltip:Show()
     end)
-    windowFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    windowFrame:SetScript("OnLeave", function(self)
+        if self.lookRim and self.lookRim.SetLit then
+            self.lookRim:SetLit(false)
+        elseif self.SetBackdropBorderColor then
+            self:SetBackdropBorderColor(0.204, 0.298, 0.357, 0.90)
+        end
+        GameTooltip:Hide()
+    end)
 
     windowFrame:SetScript("OnHide", function(self)
         if not self.isDragged then return end
@@ -322,13 +406,20 @@ function WorldMapCanvasEnhancer.initializeMapCoordOverlay()
     end)
     windowFrame:SetFrameStrata("HIGH")
     windowFrame:SetFrameLevel((parentFrame:GetFrameLevel() or 10) + 50)
-    if windowFrame.SetBackdrop then
+    local look = rawget(_G, "BayzUILook")
+    if look and look.Panel then
+        windowFrame.lookPanel = look.Panel(windowFrame, "window")
+        if look.WindowRim then
+            windowFrame.lookRim = look.WindowRim(windowFrame, Theme.accent)
+        end
+    elseif windowFrame.SetBackdrop then
         ns.UIKit:ApplyBackdrop(windowFrame)
         windowFrame:SetBackdropColor(0.071, 0.094, 0.122, 0.82)
         windowFrame:SetBackdropBorderColor(0.204, 0.298, 0.357, 0.90)
     end
     local displayText = windowFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     displayText:SetPoint("CENTER", 0, 0)
+    if look and look.Text then look.Text(displayText, "outline") end
     windowFrame.txt = displayText
 
     local elapsedAcc = 0
@@ -365,8 +456,16 @@ function WorldMapCanvasEnhancer.initializeMapCoordOverlay()
             end
         end
 
-        self.txt:SetText(string.format("|cff4bc8e8%s:|r |cffedf4f7%s|r   |cff4bc8e8%s:|r |cffedf4f7%s|r",
-            L.playerCoord or "Player", pStr, L.cursorCoord or "Cursor", cStr))
+        local nextText = string.format("|cff4bc8e8%s:|r |cffedf4f7%s|r   |cff4bc8e8%s:|r |cffedf4f7%s|r",
+            L.playerCoord or "Player", pStr, L.cursorCoord or "Cursor", cStr)
+        if self._lastText ~= nextText then
+            self._lastText = nextText
+            self.txt:SetText(nextText)
+            local wantW = math.max(250, math.ceil((self.txt:GetStringWidth() or 0) + 24))
+            if math.abs((self:GetWidth() or 0) - wantW) >= 2 then
+                self:SetWidth(wantW)
+            end
+        end
     end)
 
     mapCoordsFrame = windowFrame
@@ -452,15 +551,21 @@ function WorldMapCanvasEnhancer.installZoneLevelHeaderHook()
     holder:EnableMouse(false)
     zoneLevelText = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     zoneFishText = holder:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local look = rawget(_G, "BayzUILook")
     local font, size, flags = labelFrame.Name:GetFont()
-    if font and size then
-        zoneLevelText:SetFont(font, math.max(10, math.floor(size * 0.65 + 0.5)), flags)
-        zoneFishText:SetFont(font, math.max(9, math.floor(size * 0.45 + 0.5)), flags)
+    local lvlH = size and math.max(10, math.floor(size * 0.65 + 0.5)) or 14
+    local fishH = size and math.max(9, math.floor(size * 0.45 + 0.5)) or 11
+    if look and look.Text then
+        look.Text(zoneLevelText, "outline", { height = lvlH })
+        look.Text(zoneFishText, "outline", { height = fishH })
+    elseif font and size then
+        zoneLevelText:SetFont(font, lvlH, flags)
+        zoneFishText:SetFont(font, fishH, flags)
+        zoneLevelText:SetShadowOffset(1, -1)
+        zoneLevelText:SetShadowColor(0, 0, 0, 1)
+        zoneFishText:SetShadowOffset(1, -1)
+        zoneFishText:SetShadowColor(0, 0, 0, 1)
     end
-    zoneLevelText:SetShadowOffset(1, -1)
-    zoneLevelText:SetShadowColor(0, 0, 0, 1)
-    zoneFishText:SetShadowOffset(1, -1)
-    zoneFishText:SetShadowColor(0, 0, 0, 1)
     zoneFishText:SetPoint("TOP", zoneLevelText, "BOTTOM", 0, -2)
     zoneLevelText:Hide()
     zoneFishText:Hide()

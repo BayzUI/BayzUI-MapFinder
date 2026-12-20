@@ -1,15 +1,22 @@
 local _, ns = ...
+local LIB_VERSION = 43
+
+local _bzExisting = rawget(_G, "BayzUI_GamePad")
+if type(_bzExisting) == "table" then
+    if type(ns) == "table" then ns.GamePad = _bzExisting end
+    if (tonumber(_bzExisting.version) or 0) >= LIB_VERSION then return end
+end
+local _bzFn, _bzErr = loadstring([====[
+local LIB_VERSION, _, ns = ...
 local type, pairs, ipairs, pcall, tonumber, select = type, pairs, ipairs, pcall, tonumber, select
 local abs, huge = math.abs, math.huge
 
-local LIB_VERSION = 40
-
-local lib = _G.BayzUI_GamePad
+local lib = rawget(_G, "BayzUI_GamePad")
 if type(lib) ~= "table" then
     lib = {}
     _G.BayzUI_GamePad = lib
 end
-ns.GamePad = lib
+if type(ns) == "table" then ns.GamePad = lib end
 if (tonumber(lib.version) or 0) >= LIB_VERSION then return end
 lib.version = LIB_VERSION
 
@@ -81,7 +88,7 @@ local KNOWN_WINDOWS = {
 local HUD_FRAMES = {
     "BayzUIQuest_TrackerFrame", "BayzUIQuestTodayIcon", "BayzUIUtilityBarFrame", "BayzUIBuffDispelBoard", "BayzUIDruidFormsBar",
     "BayzUI_DungeonGuideHUD", "BayzUI_DungeonGuideIcon", "BayzUI_FishingHUD", "BayzUI_FishingMinimapButton",
-    "BayzUI_ErrorCatcherIcon", "BayzUI_GroupFinderIcon", "BayzUIBestGearLauncher", "BayzUITranslatorMinimapButton",
+    "BayzUI_ErrorCatcherIcon", "BayzUI_GroupFinderIcon", "BayzUIBestGearLauncher", "BayzUITranslatorMinimapButton", "BayzUIReadoutMinimap",
     "BayzUIProfessionsQuickButton", "BayzUIFlightMapBar",
 
     "BayzUIQuestXPFrame", "BayzUIMapFinderRareCard", "BayzUIGroupFinderRepost",
@@ -91,7 +98,7 @@ lib.stack = lib.stack or {}
 lib.launchers = lib.launchers or setmetatable({}, { __mode = "k" })
 lib.launcherMeta = lib.launcherMeta or setmetatable({}, { __mode = "k" })
 
-local LAUNCHER_SIZE, LAUNCHER_GAP = 36, 4
+local LAUNCHER_SIZE, LAUNCHER_GAP, LAUNCHER_SNAP_DIST = 36, 4, 36
 local LAUNCHER_ORDER = {
     BayzUI_DungeonGuideIcon = 1,
     BayzUI_GroupFinderIcon = 2,
@@ -107,9 +114,14 @@ local ACTION_BAR_CANDIDATES = {
     "StanceBarFrame", "StanceBar", "PetActionBarFrame", "PetActionBar",
     "MultiBarBottomLeftButton1", "MultiBarBottomRightButton1", "ActionButton1", "ActionButton12",
 }
-local defaultLayoutScheduled = false
+local defaultLayoutScheduled, pendingCombatLayout = false, false
 local snapGlowFrame
 local dockEventFrame
+
+local function isUIParentLauncher(btn)
+    local parent = ask(btn, "GetParent")
+    return parent == nil or parent == UIParent
+end
 
 function lib.ToUIParentCoords(x, y, srcScale)
     if type(x) ~= "number" or type(y) ~= "number" then return nil, nil end
@@ -159,14 +171,55 @@ local function computeDefaultDockOrigin()
     return math.floor(anchorX + 0.5), math.floor(cy + 0.5)
 end
 
+local function ensureDockEvents()
+    if type(CreateFrame) ~= "function" then return end
+    local f = lib.__bzDockEventFrame or dockEventFrame
+    if not f then
+        f = CreateFrame("Frame")
+        f:RegisterEvent("PLAYER_ENTERING_WORLD")
+        f:RegisterEvent("UI_SCALE_CHANGED")
+        f:RegisterEvent("DISPLAY_SIZE_CHANGED")
+        f:RegisterEvent("PLAYER_REGEN_ENABLED")
+        lib.__bzDockEventFrame = f
+    else
+        pcall(f.RegisterEvent, f, "PLAYER_REGEN_ENABLED")
+    end
+    dockEventFrame = f
+    f:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_ENABLED" then
+            if not pendingCombatLayout then return end
+            pendingCombatLayout = false
+            lib.LayoutDefaultLaunchers()
+            return
+        end
+        if C_Timer and C_Timer.After then
+            C_Timer.After(0.05, lib.LayoutDefaultLaunchers)
+            C_Timer.After(0.3, lib.LayoutDefaultLaunchers)
+        else
+            lib.LayoutDefaultLaunchers()
+        end
+    end)
+end
+
 function lib.LayoutDefaultLaunchers()
     defaultLayoutScheduled = false
-    if inCombat() then return end
-    local list = {}
+    if inCombat() then
+        pendingCombatLayout = true
+        return
+    end
+    local list, customs = {}, {}
     for btn in pairs(lib.launchers) do
-        if btn.__bzDefaultDock and not btn.dragging and not btn.moving and ask(btn, "IsShown") == true then
+        if not btn.dragging and not btn.moving and ask(btn, "IsShown") == true then
             local name = ask(btn, "GetName") or ""
-            list[#list + 1] = { btn = btn, name = name, order = LAUNCHER_ORDER[name] or 999 }
+            local order = LAUNCHER_ORDER[name] or 999
+            if btn.__bzDefaultDock then
+                list[#list + 1] = { btn = btn, name = name, order = order }
+            elseif isUIParentLauncher(btn) then
+                local ux, uy = lib.CenterInUIParent(btn)
+                if type(ux) == "number" and type(uy) == "number" then
+                    customs[#customs + 1] = { btn = btn, name = name, order = order, x = ux, y = uy }
+                end
+            end
         end
     end
     if #list == 0 then return end
@@ -174,23 +227,163 @@ function lib.LayoutDefaultLaunchers()
         if a.order ~= b.order then return a.order < b.order end
         return a.name < b.name
     end)
-    local cx, cy = computeDefaultDockOrigin()
     local uiW = ask(UIParent, "GetWidth") or 1920
+    local uiH = ask(UIParent, "GetHeight") or 1080
     if uiW < 100 then uiW = 1920 end
+    if uiH < 100 then uiH = 1080 end
     local half = LAUNCHER_SIZE * 0.5
     local step = LAUNCHER_SIZE + LAUNCHER_GAP
-    local totalW = (#list - 1) * step
-    local startX = math.floor(cx - totalW * 0.5 + 0.5)
-    if startX < half + 4 then startX = half + 4 end
-    if startX + totalW > uiW - half - 4 then startX = math.max(half + 4, math.floor(uiW - half - 4 - totalW)) end
-    for i, item in ipairs(list) do
-        local b = item.btn
+    local function placeBtn(b, px, py)
         if ask(b, "GetParent") ~= UIParent then
             pcall(b.SetParent, b, UIParent)
             pcall(b.SetScale, b, 1)
         end
         pcall(b.ClearAllPoints, b)
-        pcall(b.SetPoint, b, "CENTER", UIParent, "BOTTOMLEFT", startX + (i - 1) * step, cy)
+        pcall(b.SetPoint, b, "CENTER", UIParent, "BOTTOMLEFT", px, py)
+    end
+
+    if #customs > 0 then
+        local tol = 8.0
+        local clusters, visited = {}, {}
+        for i = 1, #customs do
+            if not visited[i] then
+                visited[i] = true
+                local queue, head = { customs[i] }, 1
+                while head <= #queue do
+                    local cur = queue[head]
+                    head = head + 1
+                    for j = 1, #customs do
+                        if not visited[j] then
+                            local cand = customs[j]
+                            local dx, dy = abs(cand.x - cur.x), abs(cand.y - cur.y)
+                            if (abs(dx - step) <= tol and dy <= tol)
+                                or (abs(dy - step) <= tol and dx <= tol) then
+                                visited[j] = true
+                                queue[#queue + 1] = cand
+                            end
+                        end
+                    end
+                end
+                clusters[#clusters + 1] = queue
+            end
+        end
+
+        local bestCluster, bestRow, bestOrder
+        for _, cl in ipairs(clusters) do
+            local rows = {}
+            local minOrd = 9999
+            for _, node in ipairs(cl) do
+                if node.order < minOrd then minOrd = node.order end
+                local added = false
+                for _, row in ipairs(rows) do
+                    if abs(node.y - row.y) <= tol then
+                        row.nodes[#row.nodes + 1] = node
+                        added = true
+                        break
+                    end
+                end
+                if not added then
+                    rows[#rows + 1] = { y = node.y, nodes = { node } }
+                end
+            end
+            table.sort(rows, function(a, b)
+                if #a.nodes ~= #b.nodes then return #a.nodes > #b.nodes end
+                if abs(a.y - b.y) > 1 then return a.y > b.y end
+                return false
+            end)
+            local rowNodes = rows[1].nodes
+            table.sort(rowNodes, function(a, b)
+                if a.x ~= b.x then return a.x < b.x end
+                return a.order < b.order
+            end)
+            if not bestCluster
+                or #cl > #bestCluster
+                or (#cl == #bestCluster and #rowNodes > #bestRow)
+                or (#cl == #bestCluster and #rowNodes == #bestRow and minOrd < bestOrder) then
+                bestCluster, bestRow, bestOrder = cl, rowNodes, minOrd
+            end
+        end
+
+        local leftX = math.floor(bestRow[1].x + 0.5)
+        local rightX = math.floor(bestRow[#bestRow].x + 0.5)
+        local rowY = math.floor(bestRow[#bestRow].y + 0.5)
+        if rowY < half + 4 then rowY = half + 4 elseif rowY > uiH - half - 4 then rowY = uiH - half - 4 end
+
+        local occupied = {}
+        for _, c in ipairs(customs) do
+            occupied[#occupied + 1] = { x = c.x, y = c.y }
+        end
+        local function slotFree(px, py)
+            if px < half + 4 or px > uiW - half - 4 or py < half + 4 or py > uiH - half - 4 then return false end
+            for _, o in ipairs(occupied) do
+                if abs(px - o.x) < step - 0.5 and abs(py - o.y) < step - 0.5 then return false end
+            end
+            return true
+        end
+
+        local fitsRight = true
+        for i = 1, #list do
+            if not slotFree(rightX + i * step, rowY) then fitsRight = false; break end
+        end
+        if fitsRight then
+            for i, item in ipairs(list) do
+                placeBtn(item.btn, rightX + i * step, rowY)
+            end
+            return
+        end
+
+        local fitsLeft = true
+        for i = 1, #list do
+            if not slotFree(leftX - (#list - i + 1) * step, rowY) then fitsLeft = false; break end
+        end
+        if fitsLeft then
+            for i, item in ipairs(list) do
+                placeBtn(item.btn, leftX - (#list - i + 1) * step, rowY)
+            end
+            return
+        end
+
+        local defX, defY = computeDefaultDockOrigin()
+        for idx, item in ipairs(list) do
+            local chosenX, chosenY
+            for k = 1, 16 do
+                if slotFree(rightX + k * step, rowY) then chosenX, chosenY = rightX + k * step, rowY; break end
+            end
+            if not chosenX then
+                for k = 1, 16 do
+                    if slotFree(leftX - k * step, rowY) then chosenX, chosenY = leftX - k * step, rowY; break end
+                end
+            end
+            if not chosenX then
+                for _, dy in ipairs({ -step, step }) do
+                    local py = rowY + dy
+                    for k = 0, 16 do
+                        if slotFree(leftX + k * step, py) then chosenX, chosenY = leftX + k * step, py; break end
+                    end
+                    if chosenX then break end
+                    for k = 1, 16 do
+                        if slotFree(leftX - k * step, py) then chosenX, chosenY = leftX - k * step, py; break end
+                    end
+                    if chosenX then break end
+                end
+            end
+            if not chosenX then
+                chosenX = math.max(half + 4, math.min(uiW - half - 4, defX + (idx - 1) * step))
+                chosenY = defY
+            end
+            placeBtn(item.btn, chosenX, chosenY)
+            occupied[#occupied + 1] = { x = chosenX, y = chosenY }
+        end
+        return
+    end
+
+    local cx, cy = computeDefaultDockOrigin()
+    local totalW = (#list - 1) * step
+    local startX = math.floor(cx - totalW * 0.5 + 0.5)
+    if startX < half + 4 then startX = half + 4 end
+    if startX + totalW > uiW - half - 4 then startX = math.max(half + 4, math.floor(uiW - half - 4 - totalW)) end
+    for i, item in ipairs(list) do
+        placeBtn(item.btn, startX + (i - 1) * step, cy)
     end
 end
 
@@ -211,12 +404,22 @@ function lib.PlaceLauncherDefault(btn)
         pcall(btn.SetParent, btn, UIParent)
         pcall(btn.SetScale, btn, 1)
     end
+    ensureDockEvents()
     lib.LayoutDefaultLaunchers()
     scheduleDefaultLayout()
 end
 
 function lib.MarkLauncherCustom(btn)
-    if type(btn) == "table" then btn.__bzDefaultDock = false end
+    if type(btn) ~= "table" then return end
+    btn.__bzDefaultDock = false
+    if not btn.dragging and not btn.moving then
+        for other in pairs(lib.launchers) do
+            if other ~= btn and other.__bzDefaultDock then
+                scheduleDefaultLayout()
+                break
+            end
+        end
+    end
 end
 
 function lib.ResetAllLaunchers()
@@ -296,9 +499,22 @@ function lib.RegisterLauncher(btn, trimPx, optsOrSave)
     if not btn.__bzDockHooks and type(btn.HookScript) == "function" then
         btn.__bzDockHooks = true
         pcall(btn.HookScript, btn, "OnShow", function(self)
-            if self.__bzDefaultDock then scheduleDefaultLayout() end
+            if self.__bzDefaultDock then
+                lib.LayoutDefaultLaunchers()
+                scheduleDefaultLayout()
+            elseif not self.dragging and not self.moving then
+                for other in pairs(lib.launchers) do
+                    if other ~= self and other.__bzDefaultDock then
+                        scheduleDefaultLayout()
+                        break
+                    end
+                end
+            end
         end)
         pcall(btn.HookScript, btn, "OnHide", function(self)
+            if (self.dragging or self.moving) and self.__bzDragState then
+                lib.EndLauncherDrag(self)
+            end
             if self.__bzDefaultDock then scheduleDefaultLayout() end
         end)
     end
@@ -338,19 +554,7 @@ function lib.RegisterLauncher(btn, trimPx, optsOrSave)
             end
         end)
     end
-    if not dockEventFrame and type(CreateFrame) == "function" then
-        dockEventFrame = CreateFrame("Frame")
-        dockEventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-        dockEventFrame:RegisterEvent("UI_SCALE_CHANGED")
-        dockEventFrame:RegisterEvent("DISPLAY_SIZE_CHANGED")
-        dockEventFrame:SetScript("OnEvent", function()
-            if C_Timer and C_Timer.After then
-                C_Timer.After(0.2, lib.LayoutDefaultLaunchers)
-            else
-                lib.LayoutDefaultLaunchers()
-            end
-        end)
-    end
+    ensureDockEvents()
 end
 
 function lib.SnapLauncher(self, x, y, excludeSet)
@@ -364,26 +568,21 @@ function lib.SnapLauncher(self, x, y, excludeSet)
     local step = LAUNCHER_SIZE + LAUNCHER_GAP
     if x < half then x = half elseif x > uiW - half then x = uiW - half end
     if y < half then y = half elseif y > uiH - half then y = uiH - half end
-    local points, touching = {}, false
+    local points = {}
     for other in pairs(lib.launchers) do
         if other ~= self and not (excludeSet and excludeSet[other])
             and not other.dragging and not other.moving
-            and ask(other, "IsShown") == true and visible(other) then
+            and ask(other, "IsShown") == true and visible(other)
+            and isUIParentLauncher(other) then
             local a, b = lib.CenterInUIParent(other)
             if type(a) == "number" and type(b) == "number" then
-                points[#points + 1] = { a, b }
-                local dx, dy = abs(a - x), abs(b - y)
-                if (dx < step and dy < step)
-                    or (dx <= step + 20 and dy <= 24)
-                    or (dy <= step + 20 and dx <= 24) then
-                    touching = true
-                end
+                points[#points + 1] = { math.floor(a + 0.5), math.floor(b + 0.5) }
             end
         end
     end
-    if not touching then return x, y, false end
+    if #points == 0 then return x, y, false end
     local best, bx, by
-    local maxSnapSq = 32 * 32
+    local maxSnapSq = LAUNCHER_SNAP_DIST * LAUNCHER_SNAP_DIST
     local function consider(a, b)
         if a < half or b < half or a > uiW - half or b > uiH - half then return end
         local d = (a - x) * (a - x) + (b - y) * (b - y)
@@ -407,9 +606,14 @@ end
 findLauncherCluster = function(seed)
     local step = LAUNCHER_SIZE + LAUNCHER_GAP
     local tol = 8.0
+    if not isUIParentLauncher(seed) then
+        local sx, sy = lib.CenterInUIParent(seed)
+        return { { btn = seed, x = sx or 0, y = sy or 0 } }
+    end
     local active = {}
     for other in pairs(lib.launchers) do
-        if other == seed or (ask(other, "IsShown") == true and visible(other) and not other.dragging and not other.moving) then
+        if other == seed or (ask(other, "IsShown") == true and visible(other)
+            and isUIParentLauncher(other) and not other.dragging and not other.moving) then
             local ux, uy = lib.CenterInUIParent(other)
             if type(ux) == "number" and type(uy) == "number" then
                 active[#active + 1] = { btn = other, x = ux, y = uy }
@@ -482,36 +686,52 @@ local function snapGroupAt(btn, sx, sy, state)
     local uiH = ask(UIParent, "GetHeight") or 1080
     local half = LAUNCHER_SIZE * 0.5
     local step = LAUNCHER_SIZE + LAUNCHER_GAP
+    local points = {}
+    for other in pairs(lib.launchers) do
+        if not state.excludeSet[other]
+            and not other.dragging and not other.moving
+            and ask(other, "IsShown") == true and visible(other)
+            and isUIParentLauncher(other) then
+            local ox, oy = lib.CenterInUIParent(other)
+            if type(ox) == "number" and type(oy) == "number" then
+                points[#points + 1] = { math.floor(ox + 0.5), math.floor(oy + 0.5) }
+            end
+        end
+    end
+    if #points == 0 then return sx, sy, false end
+
     local members = { { dx = 0, dy = 0 } }
     for _, f in ipairs(state.followers) do members[#members + 1] = { dx = f.dx, dy = f.dy } end
+
+    local maxSnapSq = LAUNCHER_SNAP_DIST * LAUNCHER_SNAP_DIST
+    local offsets = { { step, 0 }, { -step, 0 }, { 0, step }, { 0, -step } }
     local bestDist, bestSX, bestSY
     for _, m in ipairs(members) do
         local mx, my = sx + m.dx, sy + m.dy
-        local tx, ty, snapped = lib.SnapLauncher(btn, mx, my, state.excludeSet)
-        if snapped then
-            local candSX, candSY = tx - m.dx, ty - m.dy
-            local valid = true
-            for _, chk in ipairs(members) do
-                local px, py = candSX + chk.dx, candSY + chk.dy
-                if px < half or py < half or px > uiW - half or py > uiH - half then
-                    valid = false
-                    break
-                end
-                for other in pairs(lib.launchers) do
-                    if not state.excludeSet[other] and ask(other, "IsShown") == true and visible(other) then
-                        local ox, oy = lib.CenterInUIParent(other)
-                        if ox and oy and abs(px - ox) < step - 0.5 and abs(py - oy) < step - 0.5 then
+        for _, p in ipairs(points) do
+            for _, off in ipairs(offsets) do
+                local tx, ty = p[1] + off[1], p[2] + off[2]
+                local d = (tx - mx) * (tx - mx) + (ty - my) * (ty - my)
+                if d <= maxSnapSq and (not bestDist or d < bestDist) then
+                    local candSX, candSY = tx - m.dx, ty - m.dy
+                    local valid = true
+                    for _, chk in ipairs(members) do
+                        local px, py = candSX + chk.dx, candSY + chk.dy
+                        if px < half or py < half or px > uiW - half or py > uiH - half then
                             valid = false
                             break
                         end
+                        for _, q in ipairs(points) do
+                            if abs(px - q[1]) < step - 0.5 and abs(py - q[2]) < step - 0.5 then
+                                valid = false
+                                break
+                            end
+                        end
+                        if not valid then break end
                     end
-                end
-                if not valid then break end
-            end
-            if valid then
-                local dist = (candSX - sx) * (candSX - sx) + (candSY - sy) * (candSY - sy)
-                if not bestDist or dist < bestDist then
-                    bestDist, bestSX, bestSY = dist, candSX, candSY
+                    if valid then
+                        bestDist, bestSX, bestSY = d, candSX, candSY
+                    end
                 end
             end
         end
@@ -655,7 +875,7 @@ function lib.EndLauncherDrag(btn)
         if ux and uy then
             local sx, sy = math.floor(ux + 0.5), math.floor(uy + 0.5)
             if #followers == 0 then
-                sx, sy = lib.SnapLauncher(btn, sx, sy)
+                sx, sy = lib.SnapLauncher(btn, sx, sy, state.excludeSet)
             else
                 sx, sy = snapGroupAt(btn, sx, sy, state)
             end
@@ -691,6 +911,11 @@ function lib.EndLauncherDrag(btn)
     else
         clearFlags()
     end
+end
+
+if next(lib.launchers) ~= nil then
+    ensureDockEvents()
+    scheduleDefaultLayout()
 end
 
 function lib.RegisterWindow(frame, options)
@@ -2312,3 +2537,6 @@ pcall(lib.combatWatch.RegisterEvent, lib.combatWatch, "PLAYER_REGEN_ENABLED")
 lib.combatWatch:SetScript("OnEvent", function(_, event)
     if lib.OnCombatEvent then pcall(lib.OnCombatEvent, event) end
 end)
+]====], "@BayzUIGamePad/GamePad.lua")
+if not _bzFn then error(_bzErr) end
+return _bzFn(LIB_VERSION, ...)

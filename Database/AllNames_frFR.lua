@@ -6,6 +6,8 @@ if ns and ns.SharedData and ns.SharedData.DeferBundledLocale and ns.SharedData.D
 end
 local L = BayzUIMapFinderTranslations.frFR or {}
 BayzUIMapFinderTranslations.frFR = L
+assert(loadstring([==[
+local L = ...
 local T_item = L.item or {}
 L.item = T_item
 T_item[85]="Gilet en cuir sale"
@@ -25283,3 +25285,4 @@ T_subname[16786]="L'Aube d'argent"
 T_subname[16787]="L'Aube d'argent"
 T_subname[17249]="The Black Flame"
 T_subname[17598]="Vendeur de munitions"
+]==], "AllNames_frFR"))(L)

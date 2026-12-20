@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=149410,kind="object",names={enUS="Light of Retribution"},flags=0,spawns={[[{0,-6681.09,-1194.03,239.47}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=149412,kind="object",names={enUS="Dwarven Brazier"},flags=0,spawns={[[{0,-4857.79,-1232.98,501.73}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=149413,kind="object",names={enUS="Dwarven Brazier"},flags=0,spawns={[[{0,-4950.79,-1025.79,501.44}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=170577,kind="object",names={enUS
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=170578,kind="object",names={enUS="Doodad_DarkIronDwarfRune_A01"},flags=0,spawns={[[{230,1029.22,-257.99,-61.95}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=170579,kind="object",names={enUS="Doodad_DarkIronDwarfRune_B01"},flags=0,spawns={[[{230,1046.23,-241.01,-61.95}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=170580,kind="object",names={enUS="Doodad_DarkIronDwarfRune_C01"},flags=0,spawns={[[{230,1012.28,-274.91,-61.95}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

@@ -72,6 +72,53 @@ local function currentBackdropPercent()
     return floor(current * 20 + 0.5) * 5
 end
 
+local function liveStatusSummary()
+    local parts1, parts2 = {}, {}
+    local pinLabel = tr("핀: 없음", "Pin: none")
+    if ns.selectedEntity then
+        local okN, nm = pcall(ns.GetLocalizedEntityName, ns.selectedEntity)
+        local short = (okN and type(nm) == "string" and nm ~= "") and nm or tr("선택됨", "Selected")
+        pinLabel = tr("핀: ", "Pin: ") .. short
+    elseif C_Map and C_Map.HasUserWaypoint and select(2, pcall(C_Map.HasUserWaypoint)) == true then
+        local okP, pt = pcall(C_Map.GetUserWaypoint)
+        if okP and type(pt) == "table" and pt.position and pt.position.GetXY then
+            local okXY, x, y = pcall(pt.position.GetXY, pt.position)
+            if okXY and type(x) == "number" and type(y) == "number" then
+                pinLabel = string.format("%s %.1f, %.1f", tr("핀:", "Pin:"), x * 100, y * 100)
+            end
+        end
+    end
+    parts1[#parts1 + 1] = "|cffeeeff2" .. pinLabel .. "|r"
+    if C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
+        local okM, mapID = pcall(C_Map.GetBestMapForUnit, "player")
+        if okM and type(mapID) == "number" and not (issecretvalue and issecretvalue(mapID)) then
+            local okPos, pos = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
+            if okPos and pos and pos.GetXY then
+                local okXY, px, py = pcall(pos.GetXY, pos)
+                if okXY and type(px) == "number" and type(py) == "number" and not (issecretvalue and issecretvalue(px)) then
+                    local okI, info = C_Map.GetMapInfo and pcall(C_Map.GetMapInfo, mapID)
+                    local zName = (okI and type(info) == "table" and info.name) or ("#" .. mapID)
+                    parts1[#parts1 + 1] = string.format("%s %.1f, %.1f", zName, px * 100, py * 100)
+                end
+            end
+        end
+    end
+    local totalTypes = #(ns.SERVICE_NPC_TYPES or {})
+    local disabled = (ns.DB and type(ns.DB.serviceNpcTypes) == "table") and ns.DB.serviceNpcTypes or {}
+    local enabledCount = 0
+    for _, t in ipairs(ns.SERVICE_NPC_TYPES or {}) do
+        if disabled[t.key] ~= false then enabledCount = enabledCount + 1 end
+    end
+    if totalTypes > 0 then
+        parts2[#parts2 + 1] = string.format(tr("NPC %d/%d", "NPCs %d/%d"), enabledCount, totalTypes)
+    end
+    local layer = ns.RareAlertNotifier and ns.RareAlertNotifier.GetCurrentLayer and ns.RareAlertNotifier.GetCurrentLayer()
+    parts2[#parts2 + 1] = layer and (tr("위상 #", "Layer #") .. tostring(layer)) or tr("위상 -", "Layer -")
+    local questOwned = ns.IsQuestAddonActive and ns.IsQuestAddonActive()
+    parts2[#parts2 + 1] = questOwned and tr("퀘스트: 연동됨", "Quest: Handoff") or tr("퀘스트: 자체", "Quest: Built-in")
+    return table.concat(parts1, "  ·  ") .. "\n" .. table.concat(parts2, "  ·  ")
+end
+
 local ensureWindow
 local panelProxy = {
     autoCheck = {
@@ -175,6 +222,17 @@ ensureWindow = function()
                         column = 1,
                         text = function() return L.settings end,
                         rows = {
+                            { kind = "note", key = "liveSummary", lines = 2,
+                                text = liveStatusSummary },
+                            { kind = "action", key = "clearPins", tone = "steel",
+                                text = function() return L.clearPins or tr("지도 핀 초기화", "Clear Map Pins") end,
+                                run = function()
+                                    if ns.ClearPointedSpawn then
+                                        ns.ClearPointedSpawn()
+                                    elseif C_Map and C_Map.ClearUserWaypoint then
+                                        pcall(C_Map.ClearUserWaypoint)
+                                    end
+                                end },
                             { kind = "choice", key = "lang", list = true,
                                 text = function() return L.language end,
                                 options = langOptions,
@@ -239,6 +297,7 @@ ensureWindow = function()
                             toggleRow("corpseArrow", function() return tr("사망 시 시체 화살표 자동 안내", "Auto corpse waypoint arrow on death") end, true),
                             toggleRow("rareAlert", function() return L.rareAlert end, true),
                             toggleRow("rareAlertSound", function() return L.rareAlertSound end, true),
+                            toggleRow("sharedRareAlert", function() return tr("같은 지역·위상 실시간 희귀 공유 알림", "Live same-zone/layer shared rare alerts") end, true),
                             { kind = "toggle", key = "arrowWindow",
                                 hidden = function() return arrowSettings() == nil end,
                                 text = function() return L.arrowWindow end,

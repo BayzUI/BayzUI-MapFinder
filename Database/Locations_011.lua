@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=741,kind="npc",names={enUS="Dreaming Whelp"},flags=0,spawns={[[{0,-10602.2,-2555.93,23.91},{0,-10522.8,-2511.83,22.91},{0,-10610.9,-2514.48,22.56},{0,-10527.6,-2511.35,22.74},{0,-10497.3,-2484.53,28.69},{0,-10480.7,-2606.07,22.64}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=742,kind="npc",names={enUS="Green Wyrmkin"},flags=0,spawns={[[{0,-10683.8,-3884.49,21.51},{0,-10421.3,-3599.42,23.39},{0,-10602.9,-3744.4,22.11},{0,-10626.2,-4267.75,23.11}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=743,kind="npc",names={enUS="Wyrmkin Dreamwalker"},flags=0,spawns={[[{0,-10495.6,-3604.9,21.37},{0,-10593.2,-3693.25,21.86},{0,-10537.7,-3645.89,23.1},{0,-10641.1,-3858.85,24.18},{0,-10433.6,-3611.04,23.09},{0,-10491.4,-4296.74,22.34},{0,-10561.4,-4279.83,22.93}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=1483,kind="npc",names={enUS="Mur
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=1484,kind="npc",names={enUS="Derina Rumdnul"},flags=2,spawns={[[{0,-3743.43,-886.88,11.01}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=1487,kind="npc",names={enUS="Splinter Fist Enslaver"},flags=0,spawns={[[{0,-11171.4,-196.49,9.3},{0,-11179.5,-112.85,7.75},{0,-11234.5,-186.62,5.08}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=1488,kind="npc",names={enUS="Zanzil Zombie"},flags=0,spawns={[[{0,-13594.0,-415.62,0.71},{0,-13648.7,-302.94,8.18},{0,-13377.3,5.06,21.72},{0,-13620.1,-260.57,9.18},{0,-13659.1,-243.79,8.03},{0,-13337.7,22.14,26.77},{0,-13683.7,-384.82,0.72},{0,-13357.0,-2.29,22.4},{0,-13371.5,9.74,22.14},{0,-13646.8,-274.55,8.3},{0,-13572.2,-443.05,0.45},{0,-13637.8,-378.99,1.02},{0,-13385.4,-13.26,21.97},{0,-13374.3,-24.82,23.34},{0,-13681.5,-345.26,1.62},{0,-13344.3,-21.21,22.28},{0,-13712.0,-246.3,0.75},{0,-13367.1,-4.93,22.62},{0,-13576.9,-247.35,23.56},{0,-13630.5,-307.86,8.31},{0,-13623.7,-317.88,9.18},{0,-13689.2,-311.1,6.83},{0,-13689.5,-280.02,7.65},{0,-13679.1,-302.8,8.21},{0,-13668.8,-289.1,8.27},{0,-13636.5,-336.31,8.68},{0,-13320.0,-11.0,21.55},{0,-13389.8,26.39,22.52},{0,-13604.8,-325.42,13.18}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

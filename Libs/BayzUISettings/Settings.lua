@@ -1,12 +1,21 @@
 local ADDON_NAME, ns = ...
+local LIB_VERSION = 13
+
+local _bzExisting = rawget(_G, "BayzUISettings")
+if type(_bzExisting) == "table" then
+    if type(ns) == "table" then ns.BzSettings = _bzExisting end
+    if type(_bzExisting.hosts) ~= "table" then _bzExisting.hosts = {} end
+    if type(ADDON_NAME) == "string" then _bzExisting.hosts[ADDON_NAME] = LIB_VERSION end
+    if (tonumber(_bzExisting.version) or 0) >= LIB_VERSION then return end
+end
+local _bzFn, _bzErr = loadstring([====[
+local LIB_VERSION, ADDON_NAME, ns = ...
 local type, pairs, ipairs, pcall, xpcall, tonumber, tostring, setmetatable, rawget, unpack =
     type, pairs, ipairs, pcall, xpcall, tonumber, tostring, setmetatable, rawget, unpack
 local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, math.abs
 local format = string.format
 
-local LIB_VERSION = 12
-
-local lib = _G.BayzUISettings
+local lib = rawget(_G, "BayzUISettings")
 if type(lib) ~= "table" then
     lib = {}
     _G.BayzUISettings = lib
@@ -1612,7 +1621,10 @@ selectTab = function(win, key)
     return true
 end
 
+local bindRefont
+
 local function build(win)
+    if bindRefont then bindRefont() end
     local spec = win.spec
     local accent = spec.accent
     win.accent = type(accent) == "table" and tonumber(accent[1]) and tonumber(accent[2]) and tonumber(accent[3])
@@ -1957,6 +1969,7 @@ local function ensureCopyDialog()
     local title = label(header, "GameFontNormal")
     title:SetPoint("LEFT", icon, "RIGHT", 8, 0)
     title:SetTextColor(VALUE[1], VALUE[2], VALUE[3])
+    outline(title)
 
     local closeBtn = CreateFrame("Button", nil, header)
     closeBtn:SetSize(24, 24)
@@ -1974,6 +1987,11 @@ local function ensureCopyDialog()
     cTxt:SetAllPoints(closeBtn)
     cTxt:SetText("X")
     cTxt:SetTextColor(1, 1, 1)
+    outline(cTxt)
+    local look = rawget(_G, "BayzUILook")
+    if type(look) == "table" and type(look.ControlIcon) == "function" then
+        pcall(look.ControlIcon, closeBtn, "close", 14, cTxt, true)
+    end
     closeBtn:SetScript("OnEnter", function() cHl:Show() end)
     closeBtn:SetScript("OnLeave", function() cHl:Hide() end)
     closeBtn:SetScript("OnClick", function() frame:Hide() end)
@@ -2132,6 +2150,7 @@ local function makeCanvasButton(parent, width, height, toneName)
     else
         btn.label:SetTextColor(.94, .96, .98)
     end
+    outline(btn.label)
     pressFeedback(btn)
     btn.selected = btn.hl
     btn:SetScript("OnEnter", function() btn.hl:Show() end)
@@ -2139,9 +2158,122 @@ local function makeCanvasButton(parent, width, height, toneName)
     return btn
 end
 
+local function styleCanvasStandaloneButton(btn, ac, secondary)
+    local w, h = btn:GetWidth(), btn:GetHeight()
+    if w < 1 then w = 220 end
+    if h < 1 then h = 28 end
+    if not btn.rim then
+        btn.rim = tex(btn, "BACKGROUND")
+        btn.face = tex(btn, "BORDER")
+        btn.hl = tex(btn, "ARTWORK")
+        btn.hl:SetAllPoints(btn)
+        btn.hl:SetColorTexture(1, 1, 1, .12)
+        btn.hl:Hide()
+        btn.selected = btn.hl
+        pressFeedback(btn)
+        btn:SetScript("OnEnter", function() btn.hl:Show() end)
+        btn:SetScript("OnLeave", function() released(btn); btn.hl:Hide() end)
+    end
+    btn.rim:Show()
+    btn.face:Show()
+    if secondary or not ac then
+        local c = TONES.steel
+        local rr, rg, rb = c[1], c[2], c[3]
+        local fr, fg, fb = c[4], c[5], c[6]
+        if ac then
+            rr = LINE[1] * .52 + ac[1] * .48
+            rg = LINE[2] * .52 + ac[2] * .48
+            rb = LINE[3] * .52 + ac[3] * .48
+            fr = .11 + ac[1] * .12
+            fg = .15 + ac[2] * .12
+            fb = .19 + ac[3] * .12
+        end
+        fill(btn.rim, btn, 0, 0, w, h, rr, rg, rb, 1)
+        fill(btn.face, btn, 1, 1, w - 2, h - 2, fr, fg, fb, 1)
+        btn.label:SetTextColor(.94, .96, .98)
+    else
+        fill(btn.rim, btn, 0, 0, w, h, ac[1] * .88, ac[2] * .88, ac[3] * .88, 1)
+        fill(btn.face, btn, 1, 1, w - 2, h - 2, .08 + ac[1] * .20, .11 + ac[2] * .20, .14 + ac[3] * .20, 1)
+        btn.label:SetTextColor(.35 + ac[1] * .65, .35 + ac[2] * .65, .35 + ac[3] * .65)
+    end
+    outline(btn.label)
+end
+
+local function makePlainCanvasButton(parent, width, height)
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetSize(width, height)
+    btn:EnableMouse(true)
+    btn.label = label(btn, "GameFontHighlight")
+    btn.label:SetJustifyH("CENTER")
+    btn.label:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    btn.label:SetWidth(width - 12)
+    return btn
+end
+
+local function ensureStandaloneHeroCard(entry, frame, ac)
+    local card = entry.heroCard
+    if not card then
+        card = {}
+        local rim = tex(frame, "BACKGROUND", -8)
+        rim:SetPoint("TOPLEFT", frame, "TOPLEFT", 5, -5)
+        rim:SetPoint("BOTTOM", entry.hint, "BOTTOM", 0, -17)
+        rim:SetWidth(558)
+        card.rim = rim
+        local bg = tex(frame, "BACKGROUND", -7)
+        bg:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -6)
+        bg:SetPoint("BOTTOM", entry.hint, "BOTTOM", 0, -16)
+        bg:SetWidth(556)
+        bg:SetColorTexture(.071, .094, .122, .94)
+        card.bg = bg
+        local topBar = tex(frame, "BORDER", 1)
+        topBar:SetPoint("TOPLEFT", bg, "TOPLEFT", 0, 0)
+        topBar:SetPoint("TOPRIGHT", bg, "TOPRIGHT", 0, 0)
+        topBar:SetHeight(2)
+        card.topBar = topBar
+        local iconRim = tex(frame, "BORDER", -2)
+        iconRim:SetPoint("CENTER", entry.icon, "CENTER", 0, 0)
+        iconRim:SetSize(38, 38)
+        card.iconRim = iconRim
+        local iconBg = tex(frame, "BORDER", -1)
+        iconBg:SetPoint("CENTER", entry.icon, "CENTER", 0, 0)
+        iconBg:SetSize(36, 36)
+        iconBg:SetColorTexture(.047, .067, .086, .98)
+        card.iconBg = iconBg
+        local divider = tex(frame, "BORDER", 0)
+        divider:SetPoint("TOPLEFT", entry.about, "BOTTOMLEFT", 0, -9)
+        divider:SetSize(520, 1)
+        divider:SetColorTexture(LINE[1], LINE[2], LINE[3], .50)
+        card.divider = divider
+        local hintPill = tex(frame, "BACKGROUND", -4)
+        hintPill:SetPoint("TOPLEFT", entry.hint, "TOPLEFT", -8, 5)
+        hintPill:SetPoint("BOTTOMRIGHT", entry.hint, "BOTTOMRIGHT", 8, -5)
+        hintPill:SetColorTexture(.047, .067, .086, .72)
+        card.hintPill = hintPill
+        local hintBar = tex(frame, "BORDER", 0)
+        hintBar:SetPoint("TOPLEFT", hintPill, "TOPLEFT", 0, 0)
+        hintBar:SetPoint("BOTTOMLEFT", hintPill, "BOTTOMLEFT", 0, 0)
+        hintBar:SetWidth(2)
+        card.hintBar = hintBar
+        entry.heroCard = card
+    end
+    card.rim:SetColorTexture(LINE[1] * .22 + ac[1] * .78, LINE[2] * .22 + ac[2] * .78, LINE[3] * .22 + ac[3] * .78, .92)
+    card.topBar:SetColorTexture(ac[1], ac[2], ac[3], .95)
+    card.iconRim:SetColorTexture(LINE[1] * .45 + ac[1] * .55, LINE[2] * .45 + ac[2] * .55, LINE[3] * .45 + ac[3] * .55, .90)
+    card.hintBar:SetColorTexture(ac[1], ac[2], ac[3], .80)
+    return card
+end
+
+local function setHeroCardShown(card, on)
+    if not card then return end
+    for _, part in pairs(card) do
+        if type(part) == "table" and part.SetShown then part:SetShown(on) end
+    end
+end
+
 local function refreshCanvasEntry(entry)
     local frame, opts = entry.frame, entry.opts
     if not frame then return end
+    if bindRefont then bindRefont() end
     if not entry.built or entry.builtBy ~= LIB_VERSION then
         entry.built, entry.builtBy = true, LIB_VERSION
         entry.icon = entry.icon or tex(frame, "ARTWORK")
@@ -2157,40 +2289,47 @@ local function refreshCanvasEntry(entry)
         entry.about:ClearAllPoints()
         entry.about:SetPoint("TOPLEFT", entry.icon, "BOTTOMLEFT", 0, -14)
         entry.about:SetWidth(520)
+        entry.about:SetHeight(0)
         entry.about:SetJustifyH("LEFT")
         entry.about:SetJustifyV("TOP")
         entry.about:SetWordWrap(true)
         if entry.about.SetSpacing then entry.about:SetSpacing(3) end
 
-        entry.openBtn = entry.openBtn or makeCanvasButton(frame, 220, 28, "gold")
+        entry.openBtn = entry.openBtn or makePlainCanvasButton(frame, 220, 28)
         entry.openBtn:ClearAllPoints()
         entry.openBtn:SetPoint("TOPLEFT", entry.about, "BOTTOMLEFT", 0, -18)
 
-        entry.mainBtn = entry.mainBtn or makeCanvasButton(frame, 220, 28, "steel")
+        entry.mainBtn = entry.mainBtn or makePlainCanvasButton(frame, 220, 28)
         entry.mainBtn:ClearAllPoints()
-        entry.mainBtn:SetPoint("LEFT", entry.openBtn, "RIGHT", 10, 0)
+        entry.mainBtn:SetPoint("LEFT", entry.openBtn, "RIGHT", 8, 0)
 
         entry.hint = entry.hint or label(frame, "GameFontHighlightSmall")
         entry.hint:ClearAllPoints()
         entry.hint:SetPoint("TOPLEFT", entry.openBtn, "BOTTOMLEFT", 0, -14)
         entry.hint:SetWidth(520)
+        entry.hint:SetHeight(0)
         entry.hint:SetJustifyH("LEFT")
+        entry.hint:SetJustifyV("TOP")
         entry.hint:SetWordWrap(true)
         entry.hint:SetTextColor(SOFT[1], SOFT[2], SOFT[3])
     end
 
-    local ac = type(opts.accent) == "table" and tonumber(opts.accent[1]) and opts.accent or GOLD
-    if opts.icon then entry.icon:SetTexture(opts.icon) end
-    entry.heading:SetTextColor(brightAccent(ac))
-    entry.heading:SetText(pickText(opts, opts.title or opts.name or ""))
-    local descRaw = opts.desc ~= nil and opts.desc or opts.description
-    entry.about:SetText(pickText(opts, descRaw or ""))
-
+    local look = rawget(_G, "BayzUILook")
+    local hasLook = type(look) == "table" and (tonumber(look.version) or 0) >= 13 and type(look.Entry) == "function"
     local cmd = type(opts.command) == "string" and opts.command ~= "" and opts.command or "/bayzui"
+    local ac = type(opts.accent) == "table" and tonumber(opts.accent[1]) and opts.accent
+        or (hasLook and type(look.Accent) == "function" and (look.Accent(opts.addon or entry.name) or look.Accent(cmd)))
+        or GOLD
+    if opts.icon then entry.icon:SetTexture(opts.icon) end
+    local titleText = pickText(opts, opts.title or opts.name or "")
+    local descRaw = opts.desc ~= nil and opts.desc or opts.description
+    local descText = pickText(opts, descRaw or "")
+    entry.heading:SetText(titleText)
+    entry.about:SetText(descText)
+
     local openRaw = opts.openText ~= nil and opts.openText or opts.openLabel
     local openLabel = openRaw and pickText(opts, openRaw)
         or pickText(opts, { "설정 (%s)", "Settings (%s)", cmd })
-    entry.openBtn.label:SetText(openLabel)
     entry.openBtn:SetScript("OnClick", function()
         if type(opts.onOpen) == "function" then call(opts.onOpen) end
     end)
@@ -2198,18 +2337,52 @@ local function refreshCanvasEntry(entry)
     local mainRaw = opts.mainText ~= nil and opts.mainText or opts.secondaryLabel
     local onMainFn = type(opts.onMain) == "function" and opts.onMain
         or (type(opts.onSecondary) == "function" and opts.onSecondary or nil)
+    local otherBtn = nil
     if mainRaw and onMainFn then
         entry.mainBtn.label:SetText(pickText(opts, mainRaw))
         entry.mainBtn:SetScript("OnClick", function() call(onMainFn) end)
         entry.mainBtn:Show()
+        otherBtn = entry.mainBtn
     else
         entry.mainBtn:Hide()
     end
 
     local hintRaw = opts.hint ~= nil and opts.hint or opts.slashHint
     local hintText = hintRaw and pickText(opts, hintRaw)
-        or pickText(opts, { "채팅창에 %s 명령어를 입력해도 열립니다.", "Type %s in chat to open settings.", cmd })
-    entry.hint:SetText(hintText)
+        or pickText(opts, { "채팅창에 %s 명령어를 입력해도 설정을 열 수 있습니다.", "Type %s in chat to open settings.", cmd })
+
+    if hasLook then
+        setHeroCardShown(entry.heroCard, false)
+        if entry.openBtn.rim then entry.openBtn.rim:Hide() end
+        if entry.openBtn.face then entry.openBtn.face:Hide() end
+        if entry.mainBtn.rim then entry.mainBtn.rim:Hide() end
+        if entry.mainBtn.face then entry.mainBtn.face:Hide() end
+        entry.openBtn.label:SetText(openRaw and openLabel or pickText(opts, { "설정", "Settings" }))
+        look.Entry(frame, entry.icon, entry.heading, entry.about, entry.openBtn, entry.hint, cmd, descText, otherBtn, ac)
+        if openRaw then
+            entry.openBtn.label:SetText(openLabel)
+            if type(look.ControlIcon) == "function" then look.ControlIcon(entry.openBtn, "settings", 18, entry.openBtn.label) end
+        end
+        if hintRaw then entry.hint:SetText(hintText) end
+        entry.heading:SetText(titleText)
+        entry.heading:SetTextColor(brightAccent(ac))
+    else
+        ensureStandaloneHeroCard(entry, frame, ac)
+        setHeroCardShown(entry.heroCard, true)
+        entry.heading:SetFontObject("GameFontNormalLarge")
+        entry.heading:SetTextColor(brightAccent(ac))
+        outline(entry.heading)
+        entry.about:SetFontObject("GameFontHighlight")
+        entry.about:SetTextColor(.94, .96, 1)
+        outline(entry.about)
+        entry.openBtn.label:SetText(openLabel)
+        styleCanvasStandaloneButton(entry.openBtn, ac, false)
+        if otherBtn then styleCanvasStandaloneButton(otherBtn, ac, true) end
+        entry.hint:SetFontObject("GameFontHighlightSmall")
+        entry.hint:SetTextColor(.70, .79, .91)
+        entry.hint:SetText(hintText)
+        outline(entry.hint)
+    end
 end
 
 local function tryRegisterCanvas(entry)
@@ -2634,10 +2807,16 @@ local function stylePopupFrame(f, w, h, titleText)
     f.title = label(f, "GameFontNormalLarge")
     f.title:SetPoint("TOPLEFT", 16, -12)
     f.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    outline(f.title)
     f.title:SetText(titleText)
     local closeX = makeCanvasButton(f, 24, 22, "red")
     closeX:SetPoint("TOPRIGHT", -10, -10)
     closeX.label:SetText("X")
+    outline(closeX.label)
+    local look = rawget(_G, "BayzUILook")
+    if type(look) == "table" and type(look.ControlIcon) == "function" then
+        pcall(look.ControlIcon, closeX, "close", 14, closeX.label, true)
+    end
     closeX:SetScript("OnClick", function() f:Hide() end)
     f.closeX = closeX
     if type(UISpecialFrames) == "table" and f:GetName() then
@@ -3037,3 +3216,34 @@ function lib.ToggleHub(query)
     lib.OpenHub(query)
     return true
 end
+
+function lib.Refont()
+    for _, win in pairs(S.windows) do
+        if win.frame and win.frame:IsShown() and win.builtBy == LIB_VERSION then
+            if win.titleText then outline(win.titleText) end
+            draw(win)
+        end
+    end
+    for _, entry in pairs(S.canvases) do
+        if entry.frame and entry.frame:IsShown() then
+            refreshCanvasEntry(entry)
+        end
+    end
+    if S.copyDialog and S.copyDialog.title then outline(S.copyDialog.title) end
+    if S.hubFrame and S.hubFrame.title then outline(S.hubFrame.title) end
+    if S.backupFrame and S.backupFrame.title then outline(S.backupFrame.title) end
+    if list and list.frame and list.frame:IsShown() then listDraw() end
+end
+
+local refontLook = nil
+bindRefont = function()
+    local look = rawget(_G, "BayzUILook")
+    if type(look) == "table" and type(look.OnRefont) == "function" and refontLook ~= look then
+        refontLook = look
+        pcall(look.OnRefont, "BayzUISettings", lib.Refont)
+    end
+end
+bindRefont()
+]====], "@BayzUISettings/Settings.lua")
+if not _bzFn then error(_bzErr) end
+return _bzFn(LIB_VERSION, ...)

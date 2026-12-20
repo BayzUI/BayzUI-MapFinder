@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=10993,kind="npc",names={enUS="Twizwick Sprocketgrind"},flags=19,spawns={[[{1,-1348.7,-1129.96,141.8}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=10997,kind="npc",names={enUS="Cannon Master Willey"},flags=0,spawns={[[{329,3573.57,-2937.31,125.08}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=11016,kind="npc",names={enUS="Captured Arko'narin"},flags=3,spawns={[[{1,5007.17,-440.19,319.14}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=12396,kind="npc",names={enUS="Do
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=12397,kind="npc",names={enUS="Lord Kazzak"},flags=0,spawns={[[{0,-12226.76,-2433.57,1.77}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=12418,kind="npc",names={enUS="Gordok Hyena"},flags=0,spawns={[[{1,-3784.26,1193.9,127.21},{1,-3739.02,1181.37,127.21},{1,-4473.42,1424.06,126.91},{1,-4144.68,1132.46,161.33},{1,-4372.09,1182.48,150.61},{1,-3881.39,999.56,148.64},{1,-4493.14,1278.29,128.05},{1,-4385.14,1529.65,150.76},{1,-4038.19,1102.32,159.9},{1,-4352.57,1430.03,150.61},{1,-3854.76,1055.29,154.85},{1,-3782.28,1160.62,127.21},{1,-3783.88,1205.62,127.21},{1,-3783.85,1171.2,127.2},{1,-4363.68,1188.22,150.76},{1,-3737.05,1189.64,127.21},{1,-4353.58,1436.75,150.61},{1,-4358.11,1432.41,150.61},{1,-4348.6,1433.91,150.61},{1,-4367.24,1184.19,150.61},{1,-4369.32,1178.43,150.61},{1,-3739.6,1185.84,127.21},{1,-3781.93,1201.75,127.21},{1,-3738.2,1177.24,127.21},{1,-3783.24,1167.47,127.21},{1,-3782.13,1196.91,127.21},{1,-3783.54,1163.41,127.2},{1,-4473.42,1424.06,126.91},{1,-4473.42,1424.06,126.91},{1,-4473.42,1424.06,126.91}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=12423,kind="npc",names={enUS="Guard Roberts"},flags=0,spawns={[[{0,-9514.61,-135.65,60.41}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

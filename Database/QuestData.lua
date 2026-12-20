@@ -1,4 +1,7 @@
-BayzUIMapFinderQuestData = {
+do
+local _, ns = ...
+local raw = {
+quests = [==[
     quests = {
         [1]={lvl=4,min=1,sort=15},
         [2]={lvl=30,min=20,sort=331,races=1309324210,obj={{"item",16305,1}}},
@@ -5858,6 +5861,8 @@ BayzUIMapFinderQuestData = {
         [100362]={lvl=60,min=10,sort=44,races=2973060173,obj={{"monster",280676,3}}},
         [100363]={lvl=60,min=10,sort=44,races=1309324210,obj={{"monster",280676,3}}},
     },
+]==],
+itemDrops = [==[
     itemDrops = {
         [182]={103},
         [725]={98,117,123,124,125,452,453,500,501,506,566,567,1065,1067,1426},
@@ -7040,6 +7045,8 @@ BayzUIMapFinderQuestData = {
         [286647]={252711},
         [287505]={2956,2957,3068},
     },
+]==],
+itemObjects = [==[
     itemObjects = {
         [2007]={52},
         [2846]={375},
@@ -7195,6 +7202,8 @@ BayzUIMapFinderQuestData = {
         [281300]={673933},
         [286204]={694732},
     },
+]==],
+turnIns = [==[
     turnIns = {
         [2]={"npc",12696,1,2310.1,-2551},
         [5]={"npc",272,0,-10500.8,-1159},
@@ -11398,6 +11407,8 @@ BayzUIMapFinderQuestData = {
         [100361]={"npc",256386,1,-369.5,-2457.5},
         [100363]={"npc",256386,1,-375,-2460.7},
     },
+]==],
+givers = [==[
     givers = {
         [5]={"npc",288,0,-10735.9,335.8},
         [6]={"npc",823,0,-8935.6,-139.8},
@@ -15109,6 +15120,8 @@ BayzUIMapFinderQuestData = {
         [100362]={"npc",256390,0,-9601.7,-1890.9},
         [100363]={"npc",256386,1,-369.5,-2457.5},
     },
+]==],
+eventSpots = [==[
     eventSpots = {
         [25]={[2]={1,2000.3,-1121.7}},
         [201]={[1]={0,-11650.1,-65.8}},
@@ -15123,4 +15136,26 @@ BayzUIMapFinderQuestData = {
         [92914]={[2]={1,-2211.4,528.2},[3]={1,-2951.8,1051.8}},
         [93341]={[1]={1,-2988.8,578.3}},
     },
+]==],
 }
+if type(ns) == "table" then
+    BayzUIMapFinderQuestData = setmetatable({ _lazy = raw }, {
+        __index = function(t, k)
+            local s = raw[k]
+            if not s then return nil end
+            raw[k] = nil
+            local fn = assert(loadstring("return {\n" .. s .. "\n}", "QuestData:" .. tostring(k)))
+            local v = fn()[k]
+            rawset(t, k, v)
+            return v
+        end,
+    })
+else
+    local qd = {}
+    for k, s in pairs(raw) do
+        local fn = assert(loadstring("return {\n" .. s .. "\n}", "QuestData:" .. tostring(k)))
+        qd[k] = fn()[k]
+    end
+    BayzUIMapFinderQuestData = qd
+end
+end

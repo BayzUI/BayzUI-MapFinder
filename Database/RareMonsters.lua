@@ -1,16 +1,61 @@
+local _, ns = ...
+local _raw = [===[
+local ns = ...
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 BayzUIMapFinderTranslations = BayzUIMapFinderTranslations or {}
 BayzUIMapFinderTranslations.koKR = BayzUIMapFinderTranslations.koKR or {}
 BayzUIMapFinderTranslations.koKR.npc = BayzUIMapFinderTranslations.koKR.npc or {}
 BayzUIMapFinderTranslations.koKR.subname = BayzUIMapFinderTranslations.koKR.subname or {}
 
-local byId = {}
-local byEnName = {}
-for _, e in ipairs(BayzUIMapFinderData) do
-  if e.kind == 'npc' then
-    if e.id then byId[e.id] = e end
-    if e.names and e.names.enUS then byEnName[e.names.enUS] = e end
+local idx = type(ns) == "table" and ns.EntityIndex and ns.EntityIndex()
+local byId = idx and idx.npc or {}
+local findByEn = type(ns) == "table" and ns.FindByEnglishName
+local getEn = type(ns) == "table" and ns.EntryEnglishName
+local getPacked = type(ns) == "table" and ns.EntryPackedSpawns
+local attachPacked = type(ns) == 'table' and ns.AttachPackedSpawns
+local packTable = type(ns) == 'table' and ns.PackSpawnTable
+local byEnName
+local function getByEnName()
+  if byEnName then return byEnName end
+  byEnName = {}
+  for _, e in ipairs(BayzUIMapFinderData) do
+    if (rawget(e, 2) or rawget(e, 'kind')) == 'npc' then
+      local en = getEn and getEn(e)
+      if not en then
+        local v3 = rawget(e, 3)
+        if type(v3) == 'string' then
+          en = v3
+        else
+          local names = rawget(e, 'names')
+          en = type(names) == 'table' and names.enUS or nil
+        end
+      end
+      if en then byEnName[en] = e end
+    end
   end
+  return byEnName
+end
+if not idx then
+  for _, e in ipairs(BayzUIMapFinderData) do
+    if e.kind == 'npc' and e.id then byId[e.id] = e end
+  end
+end
+
+local find = string.find
+local function spawnCount(e, limit)
+  local sp = rawget(e, 'spawns')
+  if type(sp) == 'table' then return #sp end
+  local pk = getPacked and getPacked(e) or rawget(e, 'packedSpawns')
+  if type(pk) ~= 'string' or pk == '' then return 0 end
+  local n, pos = 0, 1
+  while true do
+    local p = find(pk, '{', pos, true)
+    if not p then break end
+    n = n + 1
+    if limit and n >= limit then return n end
+    pos = p + 1
+  end
+  return n
 end
 
 local function regMonster(id, enName, koName, subName, zoneStr, spawns, alias)
@@ -20,19 +65,35 @@ local function regMonster(id, enName, koName, subName, zoneStr, spawns, alias)
   if subName and subName ~= '' then
     BayzUIMapFinderTranslations.koKR.subname[id] = BayzUIMapFinderTranslations.koKR.subname[id] or subName
   end
-  local e = byId[id] or (enName and byEnName[enName])
+  local e = byId[id] or (enName and (findByEn and findByEn('npc', enName) or getByEnName()[enName]))
   if not e then
-    e = { id = id, kind = 'npc', names = { enUS = enName, koKR = koName }, flags = 0, spawns = spawns or {} }
+    if attachPacked and packTable then
+      e = { id = id, kind = 'npc', names = { enUS = enName, koKR = koName }, flags = 0 }
+      attachPacked(e, spawns and #spawns > 0 and packTable(spawns) or '')
+    else
+      e = { id = id, kind = 'npc', names = { enUS = enName, koKR = koName }, flags = 0, spawns = spawns or {} }
+    end
     BayzUIMapFinderData[#BayzUIMapFinderData + 1] = e
     byId[id] = e
   else
-    e.id = e.id or id
+    if not rawget(e, 1) then e.id = e.id or id end
     byId[id] = e
-    e.names = e.names or {}
-    e.names.enUS = e.names.enUS or enName
-    if koName and koName ~= '' then e.names.koKR = e.names.koKR or koName end
-    if spawns and #spawns > 0 and (not e.spawns or #spawns > #e.spawns) then
-      e.spawns = spawns
+    if rawget(e, 1) ~= nil then
+      local curEn = getEn and getEn(e) or rawget(e, 3)
+      if (type(curEn) ~= 'string' or curEn == '') and enName and enName ~= '' then rawset(e, 3, enName) end
+    else
+      e.names = e.names or {}
+      e.names.enUS = e.names.enUS or enName
+      if koName and koName ~= '' then e.names.koKR = e.names.koKR or koName end
+    end
+    if spawns and #spawns > 0 and #spawns > spawnCount(e, #spawns) then
+      if attachPacked and packTable then
+        attachPacked(e, packTable(spawns))
+      else
+        e.spawns = spawns
+        e.packedSpawns = nil
+        if rawget(e, 1) ~= nil then rawset(e, 4, nil) end
+      end
     end
   end
   e.isMonster = true
@@ -515,3 +576,15 @@ regMonster(276180,"Elder Finseer","장로 핀시어",nil,"Elwynn Forest",{{-1,14
 regMonster(276189,"Matriarch Bristlefur","어미 뾰족털",nil,"Elwynn Forest",{{-1,1429,0.6,0.81},{-1,1429,0.51,0.806},{-1,1429,0.514,0.782},{-1,1429,0.59,0.806},{-1,1429,0.596,0.792},{-1,1429,0.632,0.77},{-1,1429,0.644,0.77},{-1,1429,0.656,0.764},{-1,1429,0.674,0.768},{-1,1429,0.502,0.778},{-1,1429,0.524,0.798},{-1,1429,0.606,0.806},{-1,1429,0.52,0.768},{-1,1429,0.598,0.762},{-1,1429,0.598,0.818},{-1,1429,0.628,0.738},{-1,1429,0.634,0.804},{-1,1429,0.644,0.782},{-1,1429,0.652,0.798},{-1,1429,0.526,0.784}},"Matriarca Peliçado")
 regMonster(276194,"Dustwind Eggtender","먼지바람 알지기",nil,"Durotar",{{-1,1411,0.514,0.192},{-1,1411,0.512,0.206},{-1,1411,0.512,0.238},{-1,1411,0.514,0.19},{-1,1411,0.524,0.21},{-1,1411,0.526,0.242},{-1,1411,0.54,0.24}},"Vigia-ovos de Sopravento")
 regMonster(276198,"Shal'ma","샬마",nil,"Durotar",{{-1,1411,0.636,0.956},{-1,1411,0.598,0.892},{-1,1411,0.598,0.91},{-1,1411,0.61,0.882},{-1,1411,0.614,0.906},{-1,1411,0.628,0.968},{-1,1411,0.684,0.712},{-1,1411,0.696,0.718},{-1,1411,0.694,0.74},{-1,1411,0.63,0.934},{-1,1411,0.646,0.944},{-1,1411,0.65,0.962}},"Shal'ma")
+]===]
+local function run()
+  local src = _raw
+  _raw = nil
+  local fn = loadstring and src and loadstring(src, "BayzUI-MapFinder:RareMonsters")
+  if fn then fn(ns) end
+end
+if type(ns) == "table" and ns.DeferLocationsHook then
+  ns.DeferLocationsHook(run)
+else
+  run()
+end

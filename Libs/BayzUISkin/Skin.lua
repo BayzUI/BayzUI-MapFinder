@@ -1,17 +1,27 @@
+-- Shared window renderer. Each addon binds its icon color at load time, including unnamed controls.
 local packageName,namespace=...
-local shared=BayzUI_Skin
-if shared and (shared.version or 0)>=5 and shared.ForAddon then
-    namespace.Skin=shared.ForAddon(packageName)
+local LIB_VERSION = 6
+local _bzExisting=rawget(_G,"BayzUI_Skin")
+if type(_bzExisting)=="table" and (_bzExisting.version or 0)>=LIB_VERSION and _bzExisting.ForAddon then
+    if type(namespace)=="table" then namespace.Skin=_bzExisting.ForAddon(packageName) end
     return
 end
-local engine={version=5}
+local _bzFn,_bzErr=loadstring([====[
+local LIB_VERSION,packageName,namespace=...
+local shared=rawget(_G,"BayzUI_Skin")
+if type(shared)=="table" and (shared.version or 0)>=LIB_VERSION and shared.ForAddon then
+    if type(namespace)=="table" then namespace.Skin=shared.ForAddon(packageName) end
+    return
+end
+local engine={version=LIB_VERSION}
 BayzUI_Skin=engine
 local swatch={
-    Tooltip="A3E061",Data="D4A64A",BestGearFinder="FFD35F",UnitFrames="5EC669",
+    Tooltip="A3E061",Data="D4A64A",BestGearFinder="FFD35F",BestGear="FFD35F",UnitFrames="5EC669",
     UtilityBar="C9A4EF",BuffDispel="56DCB3",Quest="FED13E",FontChanger="FCC465",
-    ChatTranslator="7ADAD4",Bags="D39453",ProfessionRecipes="EBA86A",MapFinder="4BC8E8",
-    DungeonRouteGuide="EA837E",GroupFinder="82DDB4",FrameMover="86B3FF",FlightMap="85B9FF",
-    SmartFishing="60CEA3",DruidForms="F59A4A",ErrorCatcher="E77C70",
+    ChatTranslator="7ADAD4",Translator="7ADAD4",Bags="D39453",ProfessionRecipes="EBA86A",Professions="EBA86A",
+    MapFinder="4BC8E8",DungeonRouteGuide="EA837E",DungeonGuide="EA837E",GroupFinder="82DDB4",
+    FrameMover="86B3FF",FlightMap="85B9FF",SmartFishing="60CEA3",Fishing="60CEA3",
+    DruidForms="F59A4A",ErrorCatcher="E77C70",DevCheck="6BD9FA",DataDumper="F5AD57",
 }
 local clients={}
 local treatments={
@@ -36,7 +46,7 @@ local function style()
     local pref=BayzUI_DisplayPreferences
     return treatments[type(pref)=="table" and pref.skin] or treatments.base
 end
-
+-- A texture is owned by its UI control. No list holds frames or callbacks alive.
 local paint=setmetatable({},{__mode="k"})
 local function redraw(tex,spec,theme)
     local col=spec.rgb or theme[spec.role]
@@ -111,16 +121,19 @@ local function flat(frame)
         if backdrop and backdrop.edgeFile then frame:SetBackdropBorderColor(0,0,0,0) end
     end
 end
+local function buttonLabel(b)
+    return b and (b.label or b.text or b.Text or (b.GetFontString and b:GetFontString())) or nil
+end
 local function launchText(b)
     if b.__bzTone~="launch" then return end
-    local label=b.label or b.text
+    local label=buttonLabel(b)
     if label and label.SetTextColor then label:SetTextColor(1,1,1) end
 end
 local function restore(b)
-    b.__bzSkinFace:SetAlpha(1)
+    if b.__bzSkinFace then b.__bzSkinFace:SetAlpha(1) end
     launchText(b)
 end
-local function down(b) if b:IsEnabled() then b.__bzSkinFace:SetAlpha(.46) end end
+local function down(b) if (not b.IsEnabled or b:IsEnabled()) and b.__bzSkinFace then b.__bzSkinFace:SetAlpha(.46) end end
 local function show(t,on) if on then t:Show() else t:Hide() end end
 local shadow={0,0,0}
 local function tile(t)
@@ -133,7 +146,10 @@ local function bounds(t,f,l,u,r,d)
     return t
 end
 local function weight(label)
-    if not label or not label.SetShadowColor then return end
+    if not label then return end
+    local look=rawget(_G,"BayzUILook")
+    if type(look)=="table" and type(look.Text)=="function" and pcall(look.Text,label,"outline") then return end
+    if not label.SetShadowColor then return end
     label:SetShadowColor(.02,.03,.04,1);label:SetShadowOffset(1,-1)
     if label.GetFont and label.SetFont then
         local path,size,flags=label:GetFont()
@@ -145,7 +161,8 @@ end
 local function visible(list,on)
     if list then for _,t in ipairs(list) do show(t,on) end end
 end
-
+-- A template may repaint its backdrop on every mouse leave. Only mute its
+-- backdrop regions; keep the original scripts, icons and hit rectangle.
 local function backdrop(f,a)
     if not f.GetBackdrop or not f:GetBackdrop() then return end
     for _,key in ipairs({"Center","TopEdge","BottomEdge","LeftEdge","RightEdge","TopLeftCorner","BottomLeftCorner","TopRightCorner","BottomRightCorner"}) do
@@ -160,7 +177,7 @@ function engine.ForAddon(name)
     local base="Interface\\AddOns\\"..name.."\\Libs\\BayzUISkin\\Media\\"
     local ui={engine=engine,version=engine.version,accent=hex}
     clients[name]=ui
-
+    -- Clean flat rectangular slab (1px border, no diagonal cut corners).
     local function cut(f,depth,d,n,rgb,both,host)
         host=host or f
         local t=watch(layer(host,depth),rgb,1)
@@ -215,7 +232,8 @@ function engine.ForAddon(name)
             bar:SetPoint("TOPLEFT",boundary,"TOPLEFT",1,-1)
             bar:SetPoint("BOTTOMLEFT",boundary,"BOTTOMLEFT",1,1)
             bar:SetWidth(3)
-            if f.title then weight(f.title) end
+            local title=f.title or f.Title
+            if title then weight(title) end
         end
         if line then
             watch(line,brand,"edge",base.."fade")
@@ -248,7 +266,8 @@ function engine.ForAddon(name)
         cut(f,-8,0,0,steel)
         f.__bzSkinCard=cut(f,-7,1,0,"panel")[1]
     end
-
+    -- Bag sections share their scroll child with the item buttons. Draw on
+    -- that child, below all buttons. The header supplies the position only.
     if name=="BayzUI-Bags" then
         local moss={.130,.180,.150}
         local light={.204,.298,.357}
@@ -345,7 +364,7 @@ function engine.ForAddon(name)
             watch(face[3],mode=="launch" and tones.launch[2] or c[2],1)
             b.__bzColor=c
         end
-        local label=b.label or b.text
+        local label=buttonLabel(b)
         if label and label~=b.__bzText then weight(label);b.__bzText=label end
         if mode=="red" and label and label.SetTextColor then label:SetTextColor(1,.96,.95) end
     end
@@ -360,14 +379,16 @@ function engine.ForAddon(name)
                 stretch(watch(b:CreateTexture(nil,"HIGHLIGHT"),brand,.14),b,1)
             end
             b.__bzSkinRim,b.__bzSkinFace=face[1],face[3]
-            b:HookScript("OnMouseDown",down)
-            b:HookScript("OnMouseUp",restore)
-            b:HookScript("OnLeave",restore)
-            if bags then b:HookScript("OnShow",buttonTint) end
+            if b.HookScript then
+                b:HookScript("OnMouseDown",down)
+                b:HookScript("OnMouseUp",restore)
+                b:HookScript("OnLeave",restore)
+                if bags then b:HookScript("OnShow",buttonTint) end
+            end
         end
         if tone=="launch" and not b.__bzLaunch then
             b.__bzLaunch=true
-            b:HookScript("OnEnter",launchText)
+            if b.HookScript then b:HookScript("OnEnter",launchText) end
         end
         b.__bzTone=tone or "steel"
         launchText(b)
@@ -394,7 +415,7 @@ function engine.ForAddon(name)
         if not b.__bzSkinFace then ui.Button(b) end
         buttonTint(b)
         if bags and b.category and b.summary then
-
+            -- Bag category headers are clickable controls with live counts.
             if b.__bzButton then
                 if b.__bzButton[1] then b.__bzButton[1]:Hide() end
                 if b.__bzButton[3] then b.__bzButton[3]:Hide() end
@@ -406,7 +427,7 @@ function engine.ForAddon(name)
         end
         if bags and not on and not b.__bzTab then
             local p=b:GetParent()
-
+            -- UI.Selected also runs on mouse leave for ordinary action buttons.
             if p and not b.category and not p.tabs and not p.__bzSkinCard then return end
             if p and p.tabs then
                 local tab=false
@@ -438,7 +459,7 @@ function engine.ForAddon(name)
         show(b.__bzSkinFace,not on)
     end
     function ui.Scroll(track,thumb)
-
+        -- UIKit leaves eight pixels outside the rows. Stay inside that gap.
         track:SetWidth(8);thumb:SetWidth(6)
         watch(track,{.071,.094,.122},.85)
         watch(thumb,brand,.75)
@@ -454,3 +475,6 @@ if SlashCmdList then
         if not engine.SelectStyle(name) and BayzUI_Tooltip and BayzUI_Tooltip.Options then BayzUI_Tooltip.Options() end
     end
 end
+]====],"@BayzUISkin/Skin.lua")
+if not _bzFn then error(_bzErr) end
+return _bzFn(LIB_VERSION,...)

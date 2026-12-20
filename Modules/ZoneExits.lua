@@ -275,7 +275,7 @@ local function truthy(fn, ...)
     return ok and not isSecret(value) and value and true or false
 end
 
-local AIR_TICK = 0.1
+local AIR_TICK = 0.25
 local AIR_JUMP = 1.4
 local AIR_WAIT = 15
 
@@ -322,11 +322,29 @@ Air.note = noteCrossing
 
 local last
 
+local function isPlayerMoving()
+    if type(GetUnitSpeed) == "function" then
+        local ok, s = pcall(GetUnitSpeed, "player")
+        if ok and type(s) == "number" and not isSecret(s) and s > 0 then return true end
+    end
+    return false
+end
+
+local function shouldPausePolling()
+    if truthy(InCombatLockdown) or truthy(IsInInstance) then return true end
+    return false
+end
+
 local function sample()
+    if truthy(InCombatLockdown) then return end
     if truthy(IsInInstance) or truthy(UnitOnTaxi, "player") or truthy(UnitInVehicle, "player")
         or truthy(UnitIsDeadOrGhost, "player") then
         last = nil
         Air.reset()
+        return
+    end
+    if truthy(UnitIsAFK, "player") then return end
+    if last and (last.speed or 0) <= 0 and not isPlayerMoving() and not Air.since and not Air.held[1] then
         return
     end
     if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition and C_Map.GetWorldPosFromMapPos) then return end
@@ -373,10 +391,59 @@ local function sample()
     noteCrossing(prev.zone, zone, c, (prev.x + x) / 2, (prev.y + y) / 2, dir, water)
 end
 
-if C_Timer and C_Timer.NewTicker then
-    C_Timer.NewTicker(SAMPLE, function() pcall(sample) end)
-    C_Timer.NewTicker(AIR_TICK, function() pcall(Air.tick, GetTime(), Air.isAirborne()) end)
+local sampleTicker, airTicker
+
+local function stopTickers()
+    if sampleTicker and type(sampleTicker.Cancel) == "function" then pcall(sampleTicker.Cancel, sampleTicker) end
+    if airTicker and type(airTicker.Cancel) == "function" then pcall(airTicker.Cancel, airTicker) end
+    sampleTicker, airTicker = nil, nil
 end
+
+local function airPoll()
+    if shouldPausePolling() or truthy(UnitIsAFK, "player") then return end
+    if not Air.since and not Air.held[1] and not isPlayerMoving() and not Air.isAirborne() then return end
+    pcall(Air.tick, GetTime(), Air.isAirborne())
+end
+
+local function syncTickers()
+    if not (C_Timer and C_Timer.NewTicker) then return end
+    if shouldPausePolling() then
+        stopTickers()
+        if truthy(IsInInstance) then
+            last = nil
+            Air.reset()
+        end
+        return
+    end
+    if not sampleTicker then
+        sampleTicker = C_Timer.NewTicker(SAMPLE, function() pcall(sample) end)
+    end
+    if not airTicker then
+        airTicker = C_Timer.NewTicker(AIR_TICK, airPoll)
+    end
+end
+
+ZoneExits.SyncTickers = syncTickers
+ZoneExits.IsPolling = function() return sampleTicker ~= nil or airTicker ~= nil end
+ZoneExits.AIR_TICK = AIR_TICK
+
+if type(CreateFrame) == "function" then
+    local tickerWatch = CreateFrame("Frame")
+    if tickerWatch and type(tickerWatch.RegisterEvent) == "function" and type(tickerWatch.SetScript) == "function" then
+        for _, ev in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+            pcall(tickerWatch.RegisterEvent, tickerWatch, ev)
+        end
+        tickerWatch:SetScript("OnEvent", function(_, ev)
+            if ev == "PLAYER_REGEN_DISABLED" then
+                stopTickers()
+            else
+                syncTickers()
+            end
+        end)
+    end
+end
+
+syncTickers()
 
 local s = share()
 if s and type(s.RegisterKind) == "function" then

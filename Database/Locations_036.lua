@@ -1,6 +1,6 @@
 BayzUIMapFinderData = BayzUIMapFinderData or {}
 local _, ns = ...
-local first = #BayzUIMapFinderData + 1
+local _raw = [==[
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=181541,kind="object",names={enUS="Plague Fissure"},flags=0,spawns={[[{533,2760.58,-3688.31,274.39}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=181542,kind="object",names={enUS="Plague Fissure"},flags=0,spawns={[[{533,2764.29,-3698.09,274.42}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=181543,kind="object",names={enUS="Plague Fissure"},flags=0,spawns={[[{533,2772.08,-3692.15,274.35}]]}}
@@ -614,10 +614,13 @@ BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=513,kind="quest",names={enUS="El
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=514,kind="quest",names={enUS="Letter to Stormpike"},flags=0,spawns={[[{0,-817.95,-551.61,15.4},{0,-4631.19,-1303.73,503.46}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=515,kind="quest",names={enUS="Elixir of Agony"},flags=0,spawns={[[{0,1434.48,404.85,-85.18},{0,-6.6,-899.44,57.63}]]}}
 BayzUIMapFinderData[#BayzUIMapFinderData+1]={id=516,kind="quest",names={enUS="Beren's Peril"},flags=0,spawns={[[{0,520.62,1602.92,126.53},{0,520.62,1602.92,126.53}]]}}
-if type(ns) == "table" and ns.AddLocations then
-    ns.AddLocations(first)
+]==]
+if type(ns) == "table" and ns.AddLocationsPage then
+    ns.AddLocationsPage(_raw)
 else
-
+    -- Standalone data readers use the original array format.
+    local first = #BayzUIMapFinderData + 1
+    assert(loadstring(_raw, "Locations"))()
     for i = first, #BayzUIMapFinderData do
         local list = BayzUIMapFinderData[i].spawns
         if type(list[1]) == "string" then

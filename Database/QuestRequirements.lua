@@ -1,3 +1,6 @@
+do
+local _, ns = ...
+local raw = [==[
 BayzUIMapFinderQuestRequirements = {
 [2]={178,0,0,0,{6383}},
 [5]={77,0,0,0},
@@ -4245,3 +4248,23 @@ BayzUIMapFinderQuestRequirements = {
 [9664]={77,0,0,0},
 [9665]={178,0,0,0},
 }
+]==]
+if type(ns) == "table" then
+    local function load()
+        if not raw then return _G.BayzUIMapFinderQuestRequirements end
+        local s = raw
+        raw = nil
+        assert(loadstring(s, "QuestRequirements"))()
+        return _G.BayzUIMapFinderQuestRequirements
+    end
+    ns._loadQuestRequirements = load
+    BayzUIMapFinderQuestRequirements = setmetatable({}, {
+        __index = function(_, k)
+            local t = load()
+            return t and t[k] or nil
+        end,
+    })
+else
+    assert(loadstring(raw, "QuestRequirements"))()
+end
+end

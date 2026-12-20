@@ -1,20 +1,31 @@
 local ADDON_NAME, ns = ...
+local LIB_VERSION = 38
+
+local _bzExisting = rawget(_G, "BayzUI_Share")
+if type(_bzExisting) == "table" then
+    if type(ns) == "table" then ns.Share = _bzExisting end
+    _bzExisting.hosts = _bzExisting.hosts or {}
+    if ADDON_NAME ~= nil then _bzExisting.hosts[ADDON_NAME] = true end
+    _bzExisting.storeHosts = _bzExisting.storeHosts or {}
+    if ADDON_NAME ~= nil then _bzExisting.storeHosts[ADDON_NAME] = true end
+    if (tonumber(_bzExisting.version) or 0) >= LIB_VERSION then return end
+end
+local _bzFn, _bzErr = loadstring([====[
+local LIB_VERSION, ADDON_NAME, ns = ...
 local type, pairs, ipairs, tonumber, tostring, pcall, next = type, pairs, ipairs, tonumber, tostring, pcall, next
 local floor, format, concat, max, min = math.floor, string.format, table.concat, math.max, math.min
 
-local LIB_VERSION = 37
-
-local lib = _G.BayzUI_Share
+local lib = rawget(_G, "BayzUI_Share")
 if type(lib) ~= "table" then
     lib = {}
     _G.BayzUI_Share = lib
 end
-ns.Share = lib
+if type(ns) == "table" then ns.Share = lib end
 lib.hosts = lib.hosts or {}
-lib.hosts[ADDON_NAME] = true
+if ADDON_NAME ~= nil then lib.hosts[ADDON_NAME] = true end
 
 lib.storeHosts = lib.storeHosts or {}
-lib.storeHosts[ADDON_NAME] = true
+if ADDON_NAME ~= nil then lib.storeHosts[ADDON_NAME] = true end
 
 if not lib.loader then
     lib.loader = CreateFrame("Frame")
@@ -32,7 +43,27 @@ lib.stats = lib.stats or { received = 0, players = 0, senders = {}, sent = 0 }
 lib.stats.via = lib.stats.via or {}
 lib.stats.results = lib.stats.results or {}
 
+local HUGE = math.huge
 local function isSecret(v) return issecretvalue and issecretvalue(v) end
+local function safeNum(v)
+    if v == nil or isSecret(v) then return nil end
+    local n = tonumber(v)
+    if not n or n ~= n or n == HUGE or n == -HUGE then return nil end
+    return n
+end
+local function safeRealm(fn)
+    if type(fn) ~= "function" then return "" end
+    local ok, r = pcall(fn)
+    if ok and type(r) == "string" and not isSecret(r) then return r end
+    return ""
+end
+local function inInstance()
+    if type(IsInInstance) ~= "function" then return false end
+    local ok, inside, instType = pcall(IsInInstance)
+    if not ok or isSecret(inside) or not inside then return false end
+    if isSecret(instType) then return true end
+    return instType ~= "none"
+end
 
 local function localItemName(id)
     local data = _G.BayzUI_Data
@@ -79,8 +110,8 @@ local TEXTS = {
         helpUser = "/bzshare (settings) | on | off | channel on | channel off | tooltip on | tooltip off | map on | map off | map shared on | map shared off | arrow on | arrow off | map arrow on | map arrow off",
         setShare = "Share records with other BayzUI players",
         setShareTip = "Swaps what you saw in the game (vendors, drops, quest NPCs, rare monsters, gathering spots) with other BayzUI players. Off: nothing is sent or received.",
-        setChannel = "Use bayzdata26 in slot 8",
-        setChannelTip = "Use bayzdata26 in slot 8 alongside the guild. Groups exchange presence only. Sync pauses during combat.",
+        setChannel = "Use bayzdata26 in slot 8+",
+        setChannelTip = "Use bayzdata26 in slot 8 or higher alongside the guild. Groups exchange presence only. Sync pauses during combat.",
         setTips = "Show BayzUI info on tooltips",
         setTipsTip = "Off: hides every line the BayzUI addons add to the game's tooltips (items, monsters, spells...) and their BayzUI - ... labels. The settings of each addon stay as they are.",
         settingsWhere = "Settings: Game Menu > Options > AddOns > BayzUI - Data Sharing",
@@ -140,6 +171,7 @@ local TEXTS = {
         whereX = "Zone map exits", whereR = "Rare tooltip, alerts", whereG = "Herb and ore map icons",
         whereF = "Fishing map (gold pins)", whereT = "Flight times", whereB = "Dungeon boss areas",
         whereW = "Item tooltip quest source, gear", whereU = "Recipe trainers", whereJ = "Drop source names",
+        whereK = "Minigame leaderboards",
         colWait = "Waiting", colKnown = "Had", colContent = "What came in", colFresh = "Found now",
         tipFresh = "%d found this session went first",
         wayChannel = "Channel", wayWhisper = "Whisper", wayGuild = "Guild", wayParty = "Party", wayRaid = "Raid",
@@ -149,6 +181,7 @@ local TEXTS = {
         kindM = "Shop items", kindZ = "Dungeon creature", kindN = "NPC spot", kindR = "Rare sighting",
         kindG = "Gathering spot", kindF = "Fishing spot", kindT = "Flight time", kindB = "Boss spot",
         kindW = "Quest rewards", kindU = "Trainer spells", kindJ = "Object name", kindP = "Shop side", kindX = "Zone exit",
+        kindK = "Minigame rankings",
         sideA = "Alliance", sideH = "Horde", sideN = "Neutral",
         descRewards = "%s · rewards %d, choices %d", descTeaches = "%s · %d spells",
         noteLang = "other language %d", noteLimit = "over the limit",
@@ -160,7 +193,7 @@ local TEXTS = {
         sumChannel = "channel %d (%s players), %d to whisper", sumNoChannel = "channel not used",
         sumChannelWait = "joining the channel", sumChannelFailed = "channel join failed",
         channelJoined = "Shared channel: %d. %s",
-        channelSlotBusy = "Slot 8 is in use. Waiting for it to be free.",
+        channelSlotBusy = "Slots 8+ are in use. Waiting for one to be free.",
         channelCombat = "Channel join will resume after combat.",
         channelRetry = "Channel join pending. Retry with /bzshare channel retry.",
         channelJoinStatus = "Shared channel %s, attempt %d: %s", channelJoinNoReply = "join not confirmed",
@@ -205,8 +238,8 @@ local TEXTS = {
         helpUser = "/bzshare (설정 열기) | on | off | channel on | channel off | tooltip on | tooltip off | map on | map off | map shared on | map shared off | arrow on | arrow off | map arrow on | map arrow off  (/공유, /공유 툴팁 켜기·끄기, /공유 지도 켜기·끄기, /공유 지도 공유 켜기·끄기, /공유 화살표 켜기·끄기, /공유 지도 화살표 켜기·끄기)",
         setShare = "다른 BayzUI 사용자와 기록 공유",
         setShareTip = "게임하며 본 상인·드롭·퀘스트 NPC·희귀 몬스터·채집 위치를 다른 BayzUI 사용자와 주고받습니다. 끄면 보내지도 받지도 않습니다.",
-        setChannel = "8번 bayzdata26 채널 사용",
-        setChannelTip = "길드 외에 8번 bayzdata26을 사용합니다. 파티·공격대에서는 사용자만 확인하고 전투 중에는 확인도 멈춥니다.",
+        setChannel = "8번 이상 bayzdata26 채널 사용",
+        setChannelTip = "길드 외에 8번 이상 bayzdata26을 사용합니다. 파티·공격대에서는 사용자만 확인하고 전투 중에는 확인도 멈춥니다.",
         setTips = "툴팁에 BayzUI 정보 표시",
         setTipsTip = "끄면 BayzUI 애드온들이 게임 툴팁(아이템·몬스터·주문 등)에 붙이는 줄과 BayzUI - … 이름표를 모두 숨깁니다. 각 애드온의 설정은 그대로입니다.",
         settingsWhere = "설정: 게임 메뉴 > 설정 > 애드온 > BayzUI - Data Sharing",
@@ -266,6 +299,7 @@ local TEXTS = {
         whereX = "지역 지도 입구", whereR = "희귀 몬스터 툴팁·알림", whereG = "약초·광석 지도 아이콘",
         whereF = "낚시 지도 (금색 핀)", whereT = "비행 소요 시간", whereB = "던전 보스 위치",
         whereW = "아이템 툴팁 퀘스트 출처·장비", whereU = "도안 트레이너", whereJ = "드롭 출처 이름",
+        whereK = "미니게임 순위표",
         colWait = "확인 대기", colKnown = "이미 있음", colContent = "받은 내용", colFresh = "새로 찾음",
         tipFresh = "이번 접속에 새로 찾은 기록 %d개를 먼저 보냄",
         wayChannel = "채널", wayWhisper = "귓속말", wayGuild = "길드", wayParty = "파티", wayRaid = "공격대",
@@ -275,6 +309,7 @@ local TEXTS = {
         kindL = "드롭 출처", kindM = "상점 물건", kindZ = "던전 몬스터", kindN = "NPC 위치",
         kindR = "희귀 몬스터 목격", kindG = "채집 위치", kindF = "낚시 자리", kindT = "비행 시간", kindB = "보스 위치",
         kindW = "퀘스트 보상", kindU = "트레이너 주문", kindJ = "오브젝트 이름", kindP = "상점 진영", kindX = "지역 입구",
+        kindK = "미니게임 순위",
         sideA = "얼라이언스", sideH = "호드", sideN = "중립",
         descRewards = "%s · 보상 %d, 선택 %d", descTeaches = "%s · 주문 %d개",
         noteLang = "언어 다름 %d", noteLimit = "받기 한도 넘음",
@@ -286,7 +321,7 @@ local TEXTS = {
         sumChannel = "채널 %d번 (%s명), 귓속말 대상 %d명", sumNoChannel = "채널 안 씀",
         sumChannelWait = "채널 들어가는 중", sumChannelFailed = "채널 참여 실패",
         channelJoined = "공유 채널: %d. %s",
-        channelSlotBusy = "8번 자리를 다른 채널이 사용 중입니다. 자리가 비면 참여합니다.",
+        channelSlotBusy = "8번 이상 자리를 다른 채널이 사용 중입니다. 자리가 비면 참여합니다.",
         channelCombat = "전투가 끝나면 공유 채널에 참여합니다.",
         channelRetry = "공유 채널 참여 대기 중입니다. /bzshare channel retry 로 재시도할 수 있습니다.",
         channelJoinStatus = "공유 채널 %s 참여 시도 %d회: %s", channelJoinNoReply = "참여 확인 응답 없음",
@@ -386,6 +421,100 @@ local function isRecord(t)
     return t.key ~= nil or t.t ~= nil or type(t[1]) == "number"
 end
 
+local function isBetterRankEntry(cand, cur)
+    if type(cand) ~= "table" then return false end
+    if type(cur) ~= "table" then return true end
+    if type(cand.score) == "number" and type(cur.score) == "number" then
+        if cand.score ~= cur.score then return cand.score > cur.score end
+        local ca, ea = tonumber(cand.accuracy) or 0, tonumber(cur.accuracy) or 0
+        if ca ~= ea then return ca > ea end
+        local cs, es = tonumber(cand.stage) or 0, tonumber(cur.stage) or 0
+        if cs ~= es then return cs > es end
+        return (tonumber(cand.updatedAt or cand.t) or 0) > (tonumber(cur.updatedAt or cur.t) or 0)
+    elseif type(cand.value) == "number" and type(cur.value) == "number" then
+        if cand.value ~= cur.value then return cand.value < cur.value end
+        return (tonumber(cand.updatedAt or cand.t) or 0) > (tonumber(cur.updatedAt or cur.t) or 0)
+    end
+    return (tonumber(cand.updatedAt or cand.t) or 0) > (tonumber(cur.updatedAt or cur.t) or 0)
+end
+
+local function mergeRankings(dstK, srcK)
+    if type(srcK) ~= "table" then return end
+    if type(srcK.own) == "table" then
+        dstK.own = type(dstK.own) == "table" and dstK.own or {}
+        for boardKey, entry in pairs(srcK.own) do
+            if type(entry) == "table" and isBetterRankEntry(entry, dstK.own[boardKey]) then
+                dstK.own[boardKey] = entry
+            end
+        end
+    end
+    if type(srcK.boards) == "table" then
+        dstK.boards = type(dstK.boards) == "table" and dstK.boards or {}
+        for boardKey, board in pairs(srcK.boards) do
+            if type(board) == "table" then
+                dstK.boards[boardKey] = type(dstK.boards[boardKey]) == "table" and dstK.boards[boardKey] or {}
+                local dstBoard = dstK.boards[boardKey]
+                for player, entry in pairs(board) do
+                    if type(entry) == "table" and isBetterRankEntry(entry, dstBoard[player]) then
+                        dstBoard[player] = entry
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function mergePeers(dstPeers, srcPeers)
+    if type(srcPeers) ~= "table" then return end
+    for id, sv in pairs(srcPeers) do
+        if type(sv) == "table" then
+            local dv = dstPeers[id]
+            if type(dv) ~= "table" then
+                dstPeers[id] = sv
+            else
+                local st, dt = tonumber(sv.t) or 0, tonumber(dv.t) or 0
+                if st > dt then
+                    dstPeers[id] = sv
+                elseif st == dt and (tonumber(sv.h) or 0) > (tonumber(dv.h) or 0) then
+                    dstPeers[id] = sv
+                end
+            end
+        end
+    end
+end
+
+local function mergeLiveCache(dst, src)
+    if type(src) ~= "table" then return end
+    if type(src.A) == "table" then
+        dst.A = type(dst.A) == "table" and dst.A or {}
+        for scope, items in pairs(src.A) do
+            if type(items) == "table" then
+                dst.A[scope] = type(dst.A[scope]) == "table" and dst.A[scope] or {}
+                local dScope = dst.A[scope]
+                for itemID, sRec in pairs(items) do
+                    if type(sRec) == "table" then
+                        local dRec = dScope[itemID]
+                        if type(dRec) ~= "table" or (tonumber(sRec.t) or 0) > (tonumber(dRec.t) or 0) then
+                            dScope[itemID] = sRec
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if type(src.C) == "table" then
+        dst.C = type(dst.C) == "table" and dst.C or {}
+        for spellID, sRec in pairs(src.C) do
+            if type(sRec) == "table" then
+                local dRec = dst.C[spellID]
+                if type(dRec) ~= "table" or (tonumber(sRec.t) or 0) > (tonumber(dRec.t) or 0) then
+                    dst.C[spellID] = sRec
+                end
+            end
+        end
+    end
+end
+
 local function merge(dst, src, depth)
     if depth > 8 then return end
     for k, v in pairs(src) do
@@ -451,13 +580,25 @@ do
         lib.settingsAt = tonumber(old.settingsAt) or tonumber(old.savedAt) or 0
         lib.settingsSnap = asText(old.settings, 0)
     end
+    if type(old) == "table" and lib.windowScalesAt == nil and type(old.windowScales) == "table" then
+        lib.windowScalesAt = tonumber(old.savedAt) or 0
+    end
 
     function lib.TakeIn(saved)
         local data = lib.Data()
         if type(saved) ~= "table" or saved == data then return false end
         activity.adopt(saved)
-        local s, at = saved.settings, tonumber(saved.settingsAt) or tonumber(saved.savedAt) or 0
+        local savedAt = tonumber(saved.savedAt) or 0
+        local s, at = saved.settings, tonumber(saved.settingsAt) or savedAt
         saved.settings, saved.settingsAt, saved.savedAt = nil, nil, nil
+        local scales = saved.windowScales
+        saved.windowScales = nil
+        local srcLive = saved.liveCache
+        saved.liveCache = nil
+        local srcK = type(saved.ext) == "table" and saved.ext.K or nil
+        if type(srcK) == "table" then saved.ext.K = nil end
+        local srcPeers = type(saved.sync) == "table" and saved.sync.peers or nil
+        if type(srcPeers) == "table" then saved.sync.peers = nil end
         shape(data)
         local cur = data.settings
         if type(s) == "table" and s ~= cur and at > (lib.settingsAt or -1) then
@@ -465,8 +606,43 @@ do
             for k, v in pairs(s) do cur[k] = v end
             lib.settingsAt, lib.settingsSnap = at, asText(cur, 0)
         end
+        if type(scales) == "table" then
+            if type(data.windowScales) ~= "table" then
+                data.windowScales = {}
+                for k, v in pairs(scales) do data.windowScales[k] = v end
+                lib.windowScalesAt = savedAt
+            elseif savedAt > (lib.windowScalesAt or -1) then
+                for k, v in pairs(scales) do data.windowScales[k] = v end
+                lib.windowScalesAt = savedAt
+            else
+                for k, v in pairs(scales) do
+                    if data.windowScales[k] == nil then data.windowScales[k] = v end
+                end
+            end
+        end
+        if type(srcK) == "table" then
+            data.ext.K = type(data.ext.K) == "table" and data.ext.K or {}
+            mergeRankings(data.ext.K, srcK)
+        end
+        if type(srcPeers) == "table" then
+            data.sync.peers = type(data.sync.peers) == "table" and data.sync.peers or {}
+            mergePeers(data.sync.peers, srcPeers)
+        end
+        if type(srcLive) == "table" then
+            data.liveCache = type(data.liveCache) == "table" and data.liveCache or {}
+            mergeLiveCache(data.liveCache, srcLive)
+        end
+        if type(saved.sync) == "table" and type(data.sync.id) == "string" and type(saved.sync.id) == "string"
+            and data.sync.id ~= saved.sync.id then
+            if savedAt > (lib.savedAt or -1) then
+                data.sync.id, data.sync.last, data.sync.seq = saved.sync.id, saved.sync.last, saved.sync.seq
+            end
+            saved.sync.id, saved.sync.last, saved.sync.seq = nil, nil, nil
+        end
+        if savedAt > (lib.savedAt or -1) then lib.savedAt = savedAt end
         merge(data, shape(saved), 0)
         lib.savedGeneration = (lib.savedGeneration or 0) + 1
+        if lib.MarkSyncDirty then lib.MarkSyncDirty() end
 
         if lib.LookupsChanged then lib.LookupsChanged() end
         return true
@@ -510,9 +686,15 @@ do
         local data = lib.Data()
         shape(data)
 
-        if type(data.log) ~= "table" and type(lib.savedLog) == "table" then
-            data.log, lib.savedLog = lib.savedLog, nil
+        if lib.DevMode and lib.DevMode() then
+            if type(data.log) ~= "table" and type(lib.savedLog) == "table" then
+                data.log, lib.savedLog = lib.savedLog, nil
+            end
+        else
+            data.log = nil
+            lib.savedLog = nil
         end
+        if lib.CompactSaved then pcall(lib.CompactSaved) end
         local t = now()
         data.savedAt = t
 
@@ -584,6 +766,7 @@ function lib.SetMapArrow(on)
     for _, fn in pairs(lib.callbacks or {}) do pcall(fn, { mapArrow = true }) end
 end
 
+-- kind "unit"
 function lib.ShowsTooltips(kind)
     if not lib.TooltipLinesOn() then return false end
     return tipHostLoaded(kind == "unit" and UNIT_TIP_HOSTS or ITEM_TIP_HOSTS)
@@ -626,7 +809,9 @@ do
         if worker == "gear" then return combat and 0 or 0.90 end
         return combat and 0.35 or 0.85
     end
-    local queue, byKey = {}, {}
+    lib.jobQueue = lib.jobQueue or {}
+    lib.jobByKey = lib.jobByKey or {}
+    local queue, byKey = lib.jobQueue, lib.jobByKey
     local running, deadline, steps = nil, 0, 0
 
     local function clockMs()
@@ -660,8 +845,8 @@ do
         return true
     end
 
-    local frame = CreateFrame("Frame")
-    frame:Hide()
+    local frame = lib.jobFrame or CreateFrame("Frame")
+    if not queue[1] then frame:Hide() end
     frame:SetScript("OnUpdate", function(self)
         local combat = InCombatLockdown and InCombatLockdown()
         local untilMs = clockMs() + lib.WorkBudget("share", combat)
@@ -673,7 +858,10 @@ do
                 for i = 2, #queue do
                     if queue[i].key ~= "shareSend" then other = queue[i]; break end
                 end
-                if not other then break end
+                if not other then
+                    self:Hide()
+                    return
+                end
                 runJob(other, untilMs)
             else
                 runJob(queue[1], untilMs)
@@ -682,6 +870,18 @@ do
         if not queue[1] then self:Hide() end
     end)
     lib.jobFrame = frame
+
+    function lib.ResumeJobs()
+        if not queue[1] or not frame or frame:IsShown() then return end
+        local combat = InCombatLockdown and InCombatLockdown()
+        if (combat or lib.ShareGroup()) and queue[1].key == "shareSend" then
+            for i = 2, #queue do
+                if queue[i].key ~= "shareSend" then frame:Show(); return end
+            end
+            return
+        end
+        frame:Show()
+    end
 
     function lib.Background(key, fn, done, nowMs)
         if byKey[key] or type(fn) ~= "function" then return nil end
@@ -698,7 +898,9 @@ do
     end
 
     local WAIT, RETRY = 2, 60
-    local lookups, listeners = {}, {}
+    lib.lookups = lib.lookups or {}
+    lib.listeners = lib.listeners or {}
+    local lookups, listeners = lib.lookups, lib.listeners
 
     function lib.OnLookupReady(key, fn)
         if type(key) == "string" then listeners[key] = type(fn) == "function" and fn or nil end
@@ -710,6 +912,10 @@ do
     end
 
     function lib.DefineLookup(name, spec)
+        local prev = lookups[name]
+        if type(prev) == "table" and type(spec) == "table" and prev.revision and not spec.revision then
+            spec.revision = prev.revision
+        end
         lookups[name] = spec
     end
 
@@ -783,6 +989,7 @@ local pendingKinds = {}
 local function changed(kind, indexed)
     activity.seq = activity.seq + 1
     pendingKinds[kind] = true
+    if lib.MarkSyncDirty then lib.MarkSyncDirty() end
     if not indexed then lib.LookupsChanged(kind) end
 end
 
@@ -821,7 +1028,7 @@ end
 local function guidSource(guid)
     if type(guid) ~= "string" or isSecret(guid) then return nil end
     local unitType, _, _, _, _, id = strsplit("-", guid)
-    id = tonumber(id)
+    id = safeNum(id)
     if not id or id <= 0 then return nil end
     if unitType == "Creature" or unitType == "Vehicle" then return "n" .. id, id end
     if unitType == "GameObject" then return "o" .. id, id end
@@ -844,30 +1051,36 @@ end
 local pendingTurnIn
 
 local function onQuestDetail()
-    local questID = type(GetQuestID) == "function" and tonumber(GetQuestID()) or nil
-    if not questID or isSecret(questID) or questID <= 0 then return end
+    if type(GetQuestID) ~= "function" then return end
+    local okQ, rawQ = pcall(GetQuestID)
+    local questID = okQ and safeNum(rawQ) or nil
+    if not questID or questID <= 0 then return end
     local key = questPartnerKey()
     if not key then return end
     local givers = lib.Data().quest.questGivers
     local current = givers[questID]
     if type(current) == "table" and not current.shared and current.key == key then return end
     givers[questID] = { key = key, spot = playerSpot() }
+    if lib.MarkSyncDirty then lib.MarkSyncDirty() end
 end
 
 local function onQuestComplete()
-    local questID = type(GetQuestID) == "function" and tonumber(GetQuestID()) or nil
-    if not questID or isSecret(questID) or questID <= 0 then pendingTurnIn = nil return end
+    if type(GetQuestID) ~= "function" then pendingTurnIn = nil return end
+    local okQ, rawQ = pcall(GetQuestID)
+    local questID = okQ and safeNum(rawQ) or nil
+    if not questID or questID <= 0 then pendingTurnIn = nil return end
     local key = questPartnerKey()
     if not key then pendingTurnIn = nil return end
     pendingTurnIn = { questID = questID, key = key, spot = playerSpot() }
 end
 
 local function onQuestTurnedIn(questID)
-    questID = tonumber(questID)
+    questID = safeNum(questID)
     local pending = pendingTurnIn
     pendingTurnIn = nil
-    if not questID or isSecret(questID) or not pending or pending.questID ~= questID then return end
+    if not questID or not pending or pending.questID ~= questID then return end
     lib.Data().quest.questEnders[questID] = { key = pending.key, spot = pending.spot }
+    if lib.MarkSyncDirty then lib.MarkSyncDirty() end
 end
 
 local RARE_CLASSES = { rare = true, rareelite = true }
@@ -892,10 +1105,7 @@ local function checkUnit(unit)
     if not src or src:sub(1, 1) ~= "n" then return end
     local okC, class = pcall(UnitClassification, unit)
     if not okC or isSecret(class) or not RARE_CLASSES[class] then return end
-    if IsInInstance then
-        local okI, inside = pcall(IsInInstance)
-        if okI and inside and not isSecret(inside) then return end
-    end
+    if inInstance() then return end
     noteName(id, unit)
     local rare = lib.Data().rare
     local current = rare[id]
@@ -905,6 +1115,22 @@ local function checkUnit(unit)
     if not mapID then return end
     rare[id] = { m = mapID, x = x, y = y, t = t }
     changed("rare")
+    if type(lib.ReportLiveRare) == "function" then
+        local hpPct = 100
+        if type(UnitIsDead) == "function" then
+            local okD, dead = pcall(UnitIsDead, unit)
+            if okD and not isSecret(dead) and dead then hpPct = 0 end
+        end
+        if hpPct > 0 and type(UnitHealth) == "function" and type(UnitHealthMax) == "function" then
+            local okH, hp = pcall(UnitHealth, unit)
+            local okM, hpMax = pcall(UnitHealthMax, unit)
+            hp, hpMax = okH and safeNum(hp) or nil, okM and safeNum(hpMax) or nil
+            if hp and hpMax and hpMax > 0 then
+                hpPct = max(0, min(100, floor(hp * 100 / hpMax + 0.5)))
+            end
+        end
+        pcall(lib.ReportLiveRare, id, mapID, x, y, hpPct)
+    end
 end
 
 local function newRecentCache(lifetime, limit, rejectOverflow)
@@ -1002,15 +1228,23 @@ end
 
 local function onLootOpened()
     if not lib.IsEnabled() then return end
-    if IsFishingLoot and IsFishingLoot() then return end
+    if type(IsFishingLoot) == "function" then
+        local okF, fishing = pcall(IsFishingLoot)
+        if okF and not isSecret(fishing) and fishing then return end
+    end
 
     local instanceMap
-    if IsInInstance and IsInInstance() and GetInstanceInfo then
+    if inInstance() and type(GetInstanceInfo) == "function" then
         local okInfo, _, _, _, _, _, _, _, mapID = pcall(GetInstanceInfo)
-        if okInfo and type(mapID) == "number" and not isSecret(mapID) and mapID > 0 then instanceMap = mapID end
+        mapID = okInfo and safeNum(mapID) or nil
+        if mapID and mapID > 0 then instanceMap = mapID end
     end
-    local count = GetNumLootItems and GetNumLootItems() or 0
-    if isSecret(count) then return end
+    local count = 0
+    if type(GetNumLootItems) == "function" then
+        local okC, rawC = pcall(GetNumLootItems)
+        count = okC and safeNum(rawC) or 0
+    end
+    if count <= 0 then return end
     local drops = lib.Data().drops
     local any, indexed = false, true
     local spot
@@ -1087,7 +1321,7 @@ do
 end
 
 function lib.GetRare(npcID)
-    local r = lib.Data().rare[tonumber(npcID) or 0]
+    local r = lib.Data().rare[safeNum(npcID) or 0]
     return type(r) == "table" and r or nil
 end
 
@@ -1131,7 +1365,7 @@ lib.DefineLookup("drops", {
 })
 
 function lib.GetDropSources(itemID)
-    itemID = tonumber(itemID)
+    itemID = safeNum(itemID)
     if not itemID then return nil end
     local rev = lib.Lookup("drops")
     local srcs = rev and rev[itemID]
@@ -1230,14 +1464,14 @@ local function spotText(spot)
 end
 
 local function intIn(v, lo, hi)
-    v = tonumber(v)
+    v = safeNum(v)
     if not v or v ~= floor(v) or v < lo or v > hi then return nil end
     return v
 end
 
 local function numIn(v, lo, hi)
-    v = tonumber(v)
-    if not v or v ~= v or v < lo or v > hi then return nil end
+    v = safeNum(v)
+    if not v or v < lo or v > hi then return nil end
     return v
 end
 
@@ -1389,8 +1623,10 @@ local function ownRecords(pause)
         return ok, bodies
     end
     for code, spec in scan(lib.kinds, pause) do
+        if pause then pause(16) end
         if type(spec.own) == "function" then
             local ok, bodies = ownBodies(spec)
+            if pause then pause(16) end
             if ok and type(bodies) == "table" then
                 for _, body in ipairs(bodies) do
                     if pause then pause() end
@@ -1400,7 +1636,7 @@ local function ownRecords(pause)
                 end
             end
         end
-        if pause then pause() end
+        if pause then pause(16) end
     end
     return list
 end
@@ -1416,10 +1652,23 @@ local function sameSpot(a, b)
     return dx * dx + dy * dy <= SAME_SPOT * SAME_SPOT
 end
 
-local function senderHash(sender)
+local function baseName(name)
+    if type(name) ~= "string" or isSecret(name) then return nil end
+    local base = name:match("^%s*([^%-]+)")
+    if not base then return nil end
+    base = base:gsub("%s+$", "")
+    return base ~= "" and base or nil
+end
+
+local function rawHash(text)
     local h = 5381
-    for i = 1, #sender do h = (h * 33 + sender:byte(i)) % 2147483647 end
+    for i = 1, #text do h = (h * 33 + text:byte(i)) % 2147483647 end
     return h
+end
+
+local function senderHash(sender)
+    local norm = baseName(sender) or (type(sender) == "string" and not isSecret(sender) and sender) or ""
+    return rawHash(norm)
 end
 
 local senderWindow = newRecentCache(60, 4096, true)
@@ -1675,6 +1924,11 @@ local function receiveRare(body)
     if type(current) == "table" and (current.t or 0) >= t - 5 then return end
     rare[npc] = { m = map, x = x, y = y, t = t, shared = true }
     lib.newRares = lib.newRares or {}
+    if #lib.newRares >= 100 then
+        local kept = {}
+        for i = #lib.newRares - 49, #lib.newRares do kept[#kept + 1] = lib.newRares[i] end
+        lib.newRares = kept
+    end
     lib.newRares[#lib.newRares + 1] = npc
     changed("rare")
 end
@@ -1712,7 +1966,7 @@ local function receiveGather(body)
     if id and spot and addGatherSpot(id, spot, true) then changed("gather") end
 end
 
-local function receive(kind, body, hash, needed)
+local function receive(kind, body, hash, needed, sender)
     if kind == "G" then
         receiveGather(body)
         return
@@ -1721,7 +1975,7 @@ local function receive(kind, body, hash, needed)
     if spec then
         if type(spec.receive) == "function" then
 
-            local ok, any = pcall(spec.receive, body, hash, needed)
+            local ok, any = pcall(spec.receive, body, hash, needed, sender)
             if ok and any == "wait" then
                 activity.pend = activity.pend + 1
             elseif ok and any then
@@ -1762,42 +2016,55 @@ local function receive(kind, body, hash, needed)
     end
 end
 
-local function baseName(name)
-    if type(name) ~= "string" or isSecret(name) then return nil end
-    local base = name:match("^%s*([^%-]+)")
-    if not base then return nil end
-    base = base:gsub("%s+$", "")
-    return base ~= "" and base or nil
+local function safeAmbiguate(name)
+    if type(name) ~= "string" or isSecret(name) or name == "" then return nil end
+    if type(Ambiguate) == "function" then
+        local ok, short = pcall(Ambiguate, name, "none")
+        if ok and type(short) == "string" and not isSecret(short) and short ~= "" then return short end
+    end
+    return name
 end
 
 local playerName, playerFull, playerWithSurname
 local function isMe(sender)
     if not playerName then
         local name, second = nil, nil
-        if UnitName then name, second = UnitName("player") end
+        if type(UnitName) == "function" then
+            local okN, n, s = pcall(UnitName, "player")
+            if okN then name, second = n, s end
+        end
         playerName = baseName(name)
         if not playerName then return false end
-        local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or ""
+        local realm = safeRealm(GetNormalizedRealmName)
         playerFull = playerName .. "-" .. realm
-        local full = type(GetUnitName) == "function" and baseName(GetUnitName("player", true)) or playerName
+        local full = playerName
+        if type(GetUnitName) == "function" then
+            local okF, fn = pcall(GetUnitName, "player", true)
+            local b = okF and baseName(fn) or nil
+            if b then full = b end
+        end
         if full:find(" ", 1, true) then
             playerWithSurname = full
         elseif type(second) == "string" and not isSecret(second) and second ~= "" then
-            playerWithSurname = playerName .. " " .. second
+            local r2 = safeRealm(GetRealmName)
+            if second ~= realm and second ~= r2 then
+                playerWithSurname = playerName .. " " .. second
+            end
         end
     end
+    if type(sender) ~= "string" or isSecret(sender) or sender == "" then return false end
     if playerWithSurname then return baseName(sender) == playerWithSurname end
     if sender == playerFull then return true end
-    local short = Ambiguate and Ambiguate(sender, "none")
+    local short = safeAmbiguate(sender)
     return short == playerName
 end
 
 function lib.IsOwnHash(hash)
-    hash = tonumber(hash)
+    hash = safeNum(hash)
     if not hash then return false end
     isMe("")
     for _, n in pairs({ playerFull, playerWithSurname, playerName }) do
-        if type(n) == "string" and n ~= "" and senderHash(n) == hash then return true end
+        if type(n) == "string" and n ~= "" and (senderHash(n) == hash or rawHash(n) == hash) then return true end
     end
     return false
 end
@@ -1812,6 +2079,7 @@ function lib.RegisterKind(code, spec)
     if type(code) ~= "string" or not code:match("^%u$") or V1_KINDS[code] or V2_KINDS[code] then return false end
     if type(spec) ~= "table" then return false end
     lib.kinds[code] = spec
+    if lib.MarkSyncDirty then lib.MarkSyncDirty() end
     return true
 end
 
@@ -1854,15 +2122,25 @@ function lib.OnMerchantShow()
     local src, npcID = guidSource(okGuid and guid or nil)
     if not src or src:sub(1, 1) ~= "n" then return end
     if lib.NotePlace then pcall(lib.NotePlace, npcID) end
-    local okN, n = pcall(GetMerchantNumItems)
-    n = okN and tonumber(n) or 0
-    if isSecret(n) or n <= 0 then return end
+    local okN, rawN = pcall(GetMerchantNumItems)
+    local n = okN and safeNum(rawN) or 0
+    if n <= 0 then return end
     local items, seen = {}, {}
     for i = 1, math.min(n, VENDOR_ITEMS_MAX) do
         local okID, itemID = pcall(GetMerchantItemID, i)
-        if okID and type(itemID) == "number" and not isSecret(itemID) and itemID > 0 and not seen[itemID] then
-            seen[itemID] = true
-            items[#items + 1] = itemID
+        itemID = okID and safeNum(itemID) or nil
+        if itemID and itemID > 0 then
+            if not seen[itemID] then
+                seen[itemID] = true
+                items[#items + 1] = itemID
+            end
+            if type(GetMerchantItemInfo) == "function" and type(lib.ReportLiveVendorStock) == "function" then
+                local okM, _, _, _, _, numAvail = pcall(GetMerchantItemInfo, i)
+                numAvail = okM and safeNum(numAvail) or nil
+                if numAvail and numAvail >= 1 and numAvail <= 9 and numAvail == floor(numAvail) then
+                    pcall(lib.ReportLiveVendorStock, npcID, itemID, numAvail)
+                end
+            end
         end
     end
     if #items == 0 then return end
@@ -1984,7 +2262,10 @@ lib.RegisterKind(VENDOR_KIND, {
         local own = {}
         for _, id in ipairs(row and type(row.own) == "table" and row.own or {}) do own[id] = true end
         local any = false
+        local seenCount = 0
         for code in list:gmatch("[^%.]+") do
+            seenCount = seenCount + 1
+            if seenCount > VENDOR_ITEMS_MAX then break end
             local itemID = tonumber(code, 36)
 
             if itemID and itemID > 0 and itemID < 10000000 and not own[itemID]
@@ -2039,7 +2320,7 @@ do
         local side = unitSide("npc")
         if not side then return end
         local spot
-        if not (IsInInstance and IsInInstance()) then spot = playerSpot() end
+        if not inInstance() then spot = playerSpot() end
         local t = placeStore()
         local row = type(t[npcID]) == "table" and t[npcID] or {}
 
@@ -2100,15 +2381,24 @@ do
             local row = type(t[npcID]) == "table" and t[npcID] or nil
 
             local shipped = lib.Seed("sides")
-            if not (row and (row.side or row.got)) and not (shipped and shipped[npcID] == side) then
-                local key = "P:" .. npcID
-
-                if lib.Vote(key, side, hash, needed) then
-                    row = row or {}
-                    row.got = side
-                    t[npcID] = row
-                    lib.VoteDone(key)
-                    result = true
+            local ownSide = row and row.side or nil
+            if not ownSide then
+                local existing = (row and row.got) or (shipped and shipped[npcID]) or nil
+                if side ~= existing then
+                    local key = "P:" .. npcID
+                    local n = lib.Vote(key, side, hash, needed)
+                    if n then
+                        local need = (existing == nil) and CONFIRM_GROUP or max(CONFIRM_PUBLIC, tonumber(needed) or CONFIRM_PUBLIC)
+                        if n >= need then
+                            row = row or {}
+                            row.got = side
+                            t[npcID] = row
+                            lib.VoteDone(key)
+                            result = true
+                        else
+                            result = "wait"
+                        end
+                    end
                 end
             end
 
@@ -2256,9 +2546,9 @@ local function setupMoreKinds()
     local function questItems(kind, countFn)
         local list, seen = {}, {}
         if type(countFn) ~= "function" or type(GetQuestItemLink) ~= "function" then return list end
-        local okN, n = pcall(countFn)
-        n = okN and tonumber(n) or 0
-        if isSecret(n) then return list end
+        local okN, rawN = pcall(countFn)
+        local n = okN and safeNum(rawN) or 0
+        if n <= 0 then return list end
         for i = 1, min(n, 10) do
             local okL, link = pcall(GetQuestItemLink, kind, i)
             local id = okL and itemIDOf(link)
@@ -2272,9 +2562,9 @@ local function setupMoreKinds()
 
     function lib.OnQuestRewards()
         if not lib.IsEnabled() or type(GetQuestID) ~= "function" then return end
-        local okQ, q = pcall(GetQuestID)
-        q = okQ and tonumber(q)
-        if not q or isSecret(q) or q < 1 or q > 1000000 then return end
+        local okQ, rawQ = pcall(GetQuestID)
+        local q = okQ and safeNum(rawQ) or nil
+        if not q or q < 1 or q > 1000000 then return end
         local r, c = questItems("reward", GetNumQuestRewards), questItems("choice", GetNumQuestChoices)
         if #r == 0 and #c == 0 then return end
         local t = lib.Store(REWARD_KIND)
@@ -2366,8 +2656,8 @@ local function setupMoreKinds()
     end
 
     local function plainNumber(v)
-        v = tonumber(v)
-        if not v or isSecret(v) or v < 1 or v >= 10000000 then return nil end
+        v = safeNum(v)
+        if not v or v < 1 or v >= 10000000 then return nil end
         return v
     end
 
@@ -2407,16 +2697,16 @@ local function setupMoreKinds()
         if not src or src:sub(1, 1) ~= "n" then return end
         local numFn, infoFn = trainerFn("GetNumTrainerServices"), trainerFn("GetTrainerServiceInfo")
         if not (numFn and infoFn) then return end
-        local okN, n = pcall(numFn)
-        n = okN and tonumber(n) or 0
-        if isSecret(n) then return end
+        local okN, rawN = pcall(numFn)
+        local n = okN and safeNum(rawN) or 0
+        if n <= 0 then return end
         local t = lib.Store(TRAINER_KIND)
         local row = type(t[npcID]) == "table" and t[npcID] or {}
         local set = setOf(row.own)
         local added = false
         for i = 1, min(n, 300) do
             local ok, _, b, c = pcall(infoFn, i)
-            if ok and b ~= "header" and c ~= "header" then
+            if ok and not isSecret(b) and not isSecret(c) and b ~= "header" and c ~= "header" then
                 local id = serviceSpell(i)
                 if id and not set[id] then
                     set[id] = true
@@ -2713,8 +3003,195 @@ do
 end
 
 function lib.GetGatherSpots(objectID)
-    local list = lib.Data().gather[tonumber(objectID) or 0]
+    local list = lib.Data().gather[safeNum(objectID) or 0]
     return type(list) == "table" and list or nil
+end
+
+do
+local function setupCompact()
+    local LOGOUT_INBOX_DAYS = 14
+    local LOGOUT_INBOX_CAP = 6000
+    local LIVE_A_TTL = 24 * 3600
+    local LIVE_C_TTL = 30 * 86400
+
+    local function trimArray(list, limit)
+        if type(list) ~= "table" or #list <= limit then return end
+        local n = #list
+        local shift = n - limit
+        for i = 1, limit do list[i] = list[i + shift] end
+        for i = limit + 1, n do list[i] = nil end
+    end
+
+    function lib.CompactSaved()
+        local d = lib.Data()
+        local t = now()
+        -- 1. Compact shared drops against ShareSeed
+        if type(d.drops) == "table" and lib.Seed("drops") then
+            for src, items in pairs(d.drops) do
+                if type(items) == "table" then
+                    for itemID, v in pairs(items) do
+                        if v == "s" and lib.SeedHas("drops", src, itemID) then
+                            items[itemID] = nil
+                        end
+                    end
+                    if next(items) == nil then d.drops[src] = nil end
+                end
+            end
+        end
+        -- 2. Compact shared gather spots against ShareSeed
+        local gatherSeed = lib.Seed("gather")
+        if type(d.gather) == "table" and gatherSeed then
+            for objectID, spots in pairs(d.gather) do
+                local seedList = gatherSeed[objectID]
+                if type(spots) == "table" and type(seedList) == "table" then
+                    local kept = {}
+                    for i = 1, #spots do
+                        local sp = spots[i]
+                        if type(sp) == "table" and not (sp.shared and nearSpot(seedList, sp)) then
+                            kept[#kept + 1] = sp
+                        end
+                    end
+                    d.gather[objectID] = #kept > 0 and kept or nil
+                end
+            end
+        end
+        -- 3. Compact ext.{M,P,Z,W,U} shared entries against ShareSeed
+        local ext = type(d.ext) == "table" and d.ext or nil
+        if ext then
+            if type(ext.M) == "table" and lib.Seed("vendors") then
+                for npcID, row in pairs(ext.M) do
+                    if type(row) == "table" and type(row.got) == "table" then
+                        for itemID in pairs(row.got) do
+                            if lib.SeedHas("vendors", npcID, itemID) then row.got[itemID] = nil end
+                        end
+                        if next(row.got) == nil then row.got = nil end
+                        if not row.own and not row.got then ext.M[npcID] = nil end
+                    end
+                end
+            end
+            local sideSeed = lib.Seed("sides")
+            if type(ext.P) == "table" and sideSeed then
+                for npcID, row in pairs(ext.P) do
+                    if type(row) == "table" and not row.side and row.got and sideSeed[npcID] == row.got then
+                        row.got = nil
+                        if not row.spot then ext.P[npcID] = nil end
+                    end
+                end
+            end
+            local instSeed = lib.Seed("instances")
+            if type(ext.Z) == "table" and instSeed then
+                for npcID, row in pairs(ext.Z) do
+                    if type(row) == "table" and not row.own and row.got and instSeed[npcID] == row.got then
+                        row.got = nil
+                        ext.Z[npcID] = nil
+                    end
+                end
+            end
+            local rewSeed = lib.Seed("rewards")
+            if type(ext.W) == "table" and rewSeed then
+                for q, row in pairs(ext.W) do
+                    local sr = rewSeed[q]
+                    if type(row) == "table" and type(row.got) == "table" and type(sr) == "table" then
+                        local rSet, cSet = {}, {}
+                        for _, id in ipairs(type(sr.r) == "table" and sr.r or {}) do rSet[id] = true end
+                        for _, id in ipairs(type(sr.c) == "table" and sr.c or {}) do cSet[id] = true end
+                        for id, part in pairs(row.got) do
+                            if (part == "r" and rSet[id]) or (part == "c" and cSet[id]) then
+                                row.got[id] = nil
+                            end
+                        end
+                        if next(row.got) == nil then row.got = nil end
+                        if not row.own and not row.got then ext.W[q] = nil end
+                    end
+                end
+            end
+            if type(ext.U) == "table" and lib.Seed("trainers") then
+                for npcID, row in pairs(ext.U) do
+                    if type(row) == "table" and type(row.got) == "table" then
+                        for spellID in pairs(row.got) do
+                            if lib.SeedHas("trainers", npcID, spellID) then row.got[spellID] = nil end
+                        end
+                        if next(row.got) == nil then row.got = nil end
+                        if not row.own and not row.got then ext.U[npcID] = nil end
+                    end
+                end
+            end
+        end
+        -- 4. Prune expired rares (> RARE_KEEP_AGE)
+        if type(d.rare) == "table" then
+            for npcID, r in pairs(d.rare) do
+                if type(r) ~= "table" or t - (tonumber(r.t) or 0) > RARE_KEEP_AGE then
+                    d.rare[npcID] = nil
+                end
+            end
+        end
+        -- 5. Prune inbox + questShareInbox older than 14 days and cap at 6,000 combined
+        local oldest = t - LOGOUT_INBOX_DAYS * 86400
+        local allInbox = {}
+        local function sweepBox(box)
+            if type(box) ~= "table" then return end
+            for k, row in pairs(box) do
+                local rt = type(row) == "table" and tonumber(row.t) or 0
+                if type(row) ~= "table" or rt < oldest then
+                    box[k] = nil
+                else
+                    allInbox[#allInbox + 1] = { box, k, rt }
+                end
+            end
+        end
+        sweepBox(d.inbox)
+        if type(d.quest) == "table" then sweepBox(d.quest.questShareInbox) end
+        if #allInbox > LOGOUT_INBOX_CAP then
+            table.sort(allInbox, function(a, b) return a[3] < b[3] end)
+            for i = 1, #allInbox - LOGOUT_INBOX_CAP do
+                allInbox[i][1][allInbox[i][2]] = nil
+            end
+        end
+        inboxCount.other, inboxCount.quest = nil, nil
+        inboxCount.kinds.other, inboxCount.kinds.quest = nil, nil
+        -- 6. Prune liveCache (A 24h, C 30d)
+        if type(d.liveCache) == "table" then
+            if type(d.liveCache.A) == "table" then
+                for scope, items in pairs(d.liveCache.A) do
+                    if type(items) == "table" then
+                        for itemID, rec in pairs(items) do
+                            if type(rec) ~= "table" or t - (tonumber(rec.t) or 0) > LIVE_A_TTL then
+                                items[itemID] = nil
+                            elseif type(rec.s) == "table" then
+                                for h, q in pairs(rec.s) do
+                                    if type(q) ~= "table" or t - (tonumber(q.t) or 0) > LIVE_A_TTL then
+                                        rec.s[h] = nil
+                                    end
+                                end
+                                if next(rec.s) == nil then items[itemID] = nil end
+                            end
+                        end
+                        if next(items) == nil then d.liveCache.A[scope] = nil end
+                    else
+                        d.liveCache.A[scope] = nil
+                    end
+                end
+                if next(d.liveCache.A) == nil then d.liveCache.A = nil end
+            end
+            if type(d.liveCache.C) == "table" then
+                for spellID, rec in pairs(d.liveCache.C) do
+                    if type(rec) ~= "table" or t - (tonumber(rec.t) or 0) > LIVE_C_TTL then
+                        d.liveCache.C[spellID] = nil
+                    end
+                end
+                if next(d.liveCache.C) == nil then d.liveCache.C = nil end
+            end
+            if next(d.liveCache) == nil then d.liveCache = nil end
+        end
+        -- 7. Trim dev log arrays if persisted in DevMode
+        if type(d.log) == "table" then
+            trimArray(d.log.recv, 300)
+            trimArray(d.log.news, 300)
+            trimArray(d.log.sent, 200)
+        end
+    end
+end
+setupCompact()
 end
 
 local ROSTER_EVERY = 60
@@ -2813,7 +3290,7 @@ end
 
 local function channelNumber(name)
     local id = joinedNumber(name)
-    if name or id == sharedChannel.slot then return id end
+    if name or (id and id >= sharedChannel.slot) then return id end
 end
 
 local function displayRow()
@@ -2906,6 +3383,7 @@ end
 
 local restoreTo
 local function restoreSelection()
+    if InCombatLockdown and InCombatLockdown() then return end
     local target = restoreTo
     restoreTo = nil
     if not target or type(SetSelectedDisplayChannel) ~= "function" then return end
@@ -2918,12 +3396,12 @@ lib.RestoreChannelSelection = restoreSelection
 
 local function requestRoster()
     if lib.ShareBusy and lib.ShareBusy() then return end
+    local frame = _G.ChannelFrame
+    if frame and frame.IsShown and frame:IsShown() then return end
     roster.asked = clock()
     local display = displayRow()
-    local frame = _G.ChannelFrame
-    local busy = frame and frame.IsShown and frame:IsShown()
     local asked = false
-    if display and type(SetSelectedDisplayChannel) == "function" and not busy then
+    if display and type(SetSelectedDisplayChannel) == "function" then
         local before
         if type(GetSelectedDisplayChannel) == "function" then
             local okS, sel = pcall(GetSelectedDisplayChannel)
@@ -2957,6 +3435,12 @@ local function requestRoster()
     end
 end
 lib.RequestRoster = requestRoster
+
+function lib.RosterSnapshot()
+    return { list = roster.list, byKey = roster.byKey, left = roster.left, inChannel = roster.inChannel,
+        unreachable = unreachable, raw = roster.raw, channelCount = roster.channelCount,
+        display = roster.display, at = roster.at, why = roster.why }
+end
 
 function lib.RosterKeys()
     local out = {}
@@ -3070,11 +3554,20 @@ local function setupActivity()
     end
 
     local function push(list, entry, limit, keep)
-        list[#list + 1] = entry
-        while #list > limit do table.remove(list, 1) end
-        local old = list[#list - (keep or BODY_KEEP)]
-        if old then old.p = nil end
+        local n = #list + 1
+        list[n] = entry
+        local dropBody = n - (keep or BODY_KEEP)
+        if dropBody >= 1 and list[dropBody] then list[dropBody].p = nil end
+        local slack = max(32, floor(limit / 4))
+        if n >= limit + slack then
+            local shift = n - limit
+            for i = 1, limit do list[i] = list[i + shift] end
+            for i = limit + 1, n do list[i] = nil end
+        end
     end
+
+    lib.ActivityData = data
+    lib.ClearActivity = activity.clear
 
     function activity.received(sender, way, kind, c, payload, newBodies)
         local log = data()
@@ -3214,12 +3707,71 @@ do
     end
 end
 
+do
+    local BUCKET_BURST = 8
+    local BUCKET_RATE = 0.9
+    local THROTTLE_CODE = (Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.AddonMessageThrottle) or 3
+    local bucket = { tokens = BUCKET_BURST, at = nil, backoffUntil = 0, streak = 0 }
+
+    function lib.OutboundTokens()
+        local t = clock()
+        if not bucket.at or t < bucket.at then
+            bucket.tokens = BUCKET_BURST
+            bucket.at = t
+        else
+            bucket.tokens = min(BUCKET_BURST, bucket.tokens + (t - bucket.at) * BUCKET_RATE)
+            bucket.at = t
+        end
+        return bucket.tokens, max(0, bucket.backoffUntil - t)
+    end
+
+    function lib.TokenBucketStatus()
+        local tokens, backoff = lib.OutboundTokens()
+        return {
+            tokens = tokens,
+            capacity = BUCKET_BURST,
+            rate = BUCKET_RATE,
+            backoff = backoff,
+            dropped = (lib.stats and lib.stats.bucketDeferred) or 0,
+            throttled = (lib.stats and lib.stats.throttleBackoffs) or 0,
+        }
+    end
+
+    function lib.SendAddonThrottled(prefix, text, channel, target)
+        if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return false, "no api" end
+        if isSecret(prefix) or isSecret(text) or isSecret(channel) or isSecret(target) then return false, "secret" end
+        local t = clock()
+        if t < bucket.backoffUntil then
+            lib.stats.bucketDeferred = (lib.stats.bucketDeferred or 0) + 1
+            return false, "throttled"
+        end
+        local tokens = lib.OutboundTokens()
+        if tokens < 1 then
+            lib.stats.bucketDeferred = (lib.stats.bucketDeferred or 0) + 1
+            return false, "throttled"
+        end
+        bucket.tokens = bucket.tokens - 1
+        local ok, result = pcall(C_ChatInfo.SendAddonMessage, prefix, text, channel, target)
+        if ok and (result == nil or result == true or result == 0) then
+            bucket.streak = 0
+            return true, result
+        end
+        if ok and result == THROTTLE_CODE then
+            bucket.tokens = 0
+            bucket.streak = min(6, (bucket.streak or 0) + 1)
+            bucket.backoffUntil = t + min(30, 2 ^ bucket.streak)
+            lib.stats.throttleBackoffs = (lib.stats.throttleBackoffs or 0) + 1
+        end
+        return false, ok and tostring(result) or ("error " .. tostring(result))
+    end
+end
+
+local PING, PONG = "PING", "PONG"
+local pongAt = {}
+
 local function whisperRaw(text, target)
     if lib.ShareBusy() then return false, "busy" end
-    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return false, "no api" end
-    local ok, result = pcall(C_ChatInfo.SendAddonMessage, PREFIX, text, "WHISPER", target)
-    if ok and (result == nil or result == true or result == 0) then return true end
-    return false, ok and tostring(result) or "error"
+    return lib.SendAddonThrottled(PREFIX, text, "WHISPER", target)
 end
 
 function lib.OnPing(text, sender)
@@ -3241,8 +3793,8 @@ function lib.Ping(target)
         local ok, name, second = pcall(UnitName, "player")
         target = ok and type(name) == "string" and not isSecret(name) and name or nil
         if target and type(second) == "string" and not isSecret(second) and second ~= "" then
-            local realm = (GetRealmName and GetRealmName()) or ""
-            local normalized = (GetNormalizedRealmName and GetNormalizedRealmName()) or ""
+            local realm = safeRealm(GetRealmName)
+            local normalized = safeRealm(GetNormalizedRealmName)
             if second ~= realm and second ~= normalized then target = target .. " " .. second end
         end
     end
@@ -3263,13 +3815,22 @@ function lib.OnAddonMessage(prefix, text, channel, sender, target, zoneID, local
         return
     end
 
+    local isEphem = text:sub(1, 3) == "4E|"
     if channel == "PARTY" or channel == "RAID" or channel == "INSTANCE_CHAT" then
-        if lib.ShareCombat() or not lib.ShareGroup() or not text:find("^[34]H|") then return end
+        if lib.ShareCombat() or not lib.ShareGroup() then return end
+        if not (text:find("^[34]H|") or isEphem) then return end
     elseif channel == "CHANNEL" then
         if not lib.UsesChannel() or isSecret(localID) or isSecret(channelName) then return end
-        if localID and localID ~= 0 and localID ~= sharedChannel.slot then return end
+        if localID and localID ~= 0 and localID < sharedChannel.slot then return end
         if type(channelName) == "string" and channelName ~= "" and channelName:lower() ~= sharedChannel.name then return end
     elseif channel ~= "GUILD" and channel ~= "WHISPER" then
+        return
+    end
+    if isEphem then
+        if lib.ShareCombat() then
+            if lib.AfterShareCombat(lib.DeliverShare, prefix, text, channel, sender) then return end
+        end
+        lib.DeliverShare(prefix, text, channel, sender)
         return
     end
     if not text:find("^[34][HRY]|") or not lib.SyncMessage then return end
@@ -3280,8 +3841,13 @@ function lib.OnAddonMessage(prefix, text, channel, sender, target, zoneID, local
 end
 
 function lib.DeliverShare(_, text, channel, sender)
-    if channel == "CHANNEL" and (not lib.UsesChannel() or channelNumber() ~= sharedChannel.slot) then return end
-    if not isMe(sender) then lib.SyncMessage(text, channel, sender) end
+    if channel == "CHANNEL" and (not lib.UsesChannel() or not channelNumber()) then return end
+    if isMe(sender) then return end
+    if text:sub(1, 3) == "4E|" then
+        if lib.OnEphemeralMessage then lib.OnEphemeralMessage(text, channel, sender) end
+        return
+    end
+    lib.SyncMessage(text, channel, sender)
 end
 
 local channelReady = false
@@ -3310,15 +3876,14 @@ local recentWhisper = {}
 local function sendOne(msg, way, target, fresh, quiet)
     if lib.ShareBusy() then return false, "busy" end
     if way == "WHISPER" and not lib.SharePeerAllowed(target) then return false, "unknown peer" end
-    if way == "CHANNEL" and (not lib.UsesChannel() or target ~= sharedChannel.slot or channelNumber() ~= target) then
+    if way == "CHANNEL" and (not lib.UsesChannel() or not target or target < sharedChannel.slot or channelNumber() ~= target) then
         return false, "wrong channel"
     end
-    local ok, result = pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, way, target)
+    local sent, result = lib.SendAddonThrottled(PREFIX, msg, way, target)
     lib.stats.results = lib.stats.results or {}
-    lib.stats.results[way] = ok and tostring(result) or "error"
+    lib.stats.results[way] = sent and tostring(result == nil and 0 or result) or tostring(result or "error")
 
-    local sent = ok and (result == nil or result == true or result == 0)
-    local why = not sent and (ok and tostring(result) or ("error " .. tostring(result))) or nil
+    local why = not sent and tostring(result or "error") or nil
     if not quiet and activity.sent then pcall(activity.sent, way, way == "WHISPER" and target or nil, msg, sent, why, fresh) end
     if sent then return true end
     return false, why
@@ -3327,6 +3892,7 @@ end
 local sync = {}
 local sendTick
 do
+local function setupSync()
     local V, PREVIOUS = "4", "3"
     local MIN_NUMBERED, WIRE_FOUR_VERSION = 13, 28
     local HELLO_FIRST, HELLO_EVERY = 30, 15 * 60
@@ -3335,9 +3901,22 @@ do
     local ASK_MAX, ASK_STALL, ASK_TRIES, ASK_PAUSE = 2, 90, 3, 5 * 60
     local NUMBER_MAX = 10000000
 
-    local PEERS_MAX, QUEUE_MAX = 600, 50
-    local REFRESH_MIN, REFRESH_SPAN = 7 * 86400, 7 * 86400
+    local PEERS_MAX, QUEUE_MAX = 1000, 50
+    local REFRESH_MIN, REFRESH_SPAN = 45 * 86400, 15 * 86400
     local PEER_KEEP, CHECK_EVERY = 90 * 86400, 30
+    local PEER_BIND_AGE = 7 * 86400
+    local SYNC_RESCAN_IDLE = 60
+    local HELLO_PER_MINUTE, ASK_PER_MINUTE = 4, 6
+    local helloWindow = newRecentCache(60, 2048, true)
+    local askWindow = newRecentCache(60, 2048, true)
+
+    local function allowRate(cache, key, limit)
+        local row = cache(key, newCounter)
+        if not row then return false end
+        if row.n >= limit then return false end
+        row.n = row.n + 1
+        return true
+    end
 
     local CODES = {
         Bags = "BA", BestGear = "BG", Translator = "CT", DruidForms = "DF", DungeonGuide = "DR",
@@ -3346,11 +3925,14 @@ do
         Tooltip = "TT", UnitFrames = "UF", UtilityBar = "UB",
     }
     sync.CODES = CODES
+    lib.ADDON_CODES = CODES
 
     local S = { online = {}, asking = {}, queue = {}, askAgain = {}, serve = {}, compat = {}, compatHello = {},
         checkAt = 0, served = 0 }
 
     local L = { seqOf = {}, recs = {}, order = {}, count = 0 }
+    local syncDirty, lastScanAt = true, -1000
+    function lib.MarkSyncDirty() syncDirty = true end
     sync.S, sync.L = S, L
 
     local function rand(a, b)
@@ -3388,6 +3970,12 @@ do
     end
 
     function sync.number(pause)
+        local t = clock()
+        if L.numbered and not syncDirty and t - lastScanAt < SYNC_RESCAN_IDLE then
+            return true
+        end
+        syncDirty = false
+        lastScanAt = t
         local s = D()
         local originalLast, originalId, generation = s.last, s.id, lib.savedGeneration
         local last = originalLast
@@ -3423,6 +4011,7 @@ do
             table.sort(order)
         end
         if generation ~= lib.savedGeneration or s ~= lib.Data().sync or s.id ~= originalId or s.last ~= originalLast then
+            syncDirty = true
             return false
         end
 
@@ -3492,11 +4081,44 @@ do
         return concat(parts, ",")
     end
 
-    local function helloText()
+    local function helloText(includeAddons)
         local s = D()
-        local text = V .. "H|" .. s.id .. "," .. b36(s.last) .. "," .. LIB_VERSION .. "|" .. addonList()
-        while #text > 250 and text:find(",[^,|]*$") do text = text:gsub(",[^,|]*$", "") end
-        return text
+        if includeAddons then
+            local text = V .. "H|" .. s.id .. "," .. b36(s.last) .. "," .. LIB_VERSION .. "|" .. addonList()
+            while #text > 250 and text:find(",[^,|]*$") do text = text:gsub(",[^,|]*$", "") end
+            return text
+        end
+        return V .. "H|" .. s.id .. "," .. b36(s.last) .. "," .. LIB_VERSION
+    end
+
+    local function peerOwnedByOther(id, senderKey)
+        local existing = D().peers[id]
+        if type(existing) ~= "table" then return false end
+        local ownerKey = baseName(existing.n)
+        if not ownerKey or ownerKey == senderKey then return false end
+        local lastSeen = tonumber(existing.t) or 0
+        return (now() - lastSeen) < PEER_BIND_AGE
+    end
+
+    local function pieceCost(kind, body)
+        if kind == "M" or kind == "U" then
+            local list = body:match("^%d+,([%w%.]+)$")
+            if not list then return 1 end
+            local n, cap = 0, kind == "M" and VENDOR_ITEMS_MAX or 60
+            for _ in list:gmatch("[^%.]+") do
+                n = n + 1
+                if n >= cap then break end
+            end
+            return max(1, n)
+        elseif kind == "W" then
+            local r, c = body:match("^%d+,([%w%.]*),([%w%.]*)$")
+            if not r then return 1 end
+            local n = 0
+            for _ in r:gmatch("[^%.]+") do n = n + 1; if n >= 60 then break end end
+            for _ in c:gmatch("[^%.]+") do n = n + 1; if n >= 120 then break end end
+            return max(1, n)
+        end
+        return 1
     end
 
     local function seen(sender, way)
@@ -3576,6 +4198,16 @@ do
         local version = tonumber(ver)
         if not version or version < MIN_NUMBERED or not last or last > NUMBER_MAX or #id < 6 or #id > 12
             or id == D().id then return end
+        local senderKey = baseName(sender)
+        if not senderKey then return end
+        if not allowRate(helloWindow, senderHash(senderKey), HELLO_PER_MINUTE) then
+            lib.stats.helloLimited = (lib.stats.helloLimited or 0) + 1
+            return
+        end
+        if peerOwnedByOther(id, senderKey) then
+            lib.stats.spoofBlocked = (lib.stats.spoofBlocked or 0) + 1
+            return
+        end
         if not seen(sender, way) then return end
         if activity.version then pcall(activity.version, sender, ver, addons) end
         local p = peer(id, sender)
@@ -3600,6 +4232,10 @@ do
         if not have or id ~= s.id or have < 0 or have >= s.last then return end
         local key = baseName(sender)
         if not key then return end
+        if not allowRate(askWindow, senderHash(key), ASK_PER_MINUTE) then
+            lib.stats.askLimited = (lib.stats.askLimited or 0) + 1
+            return
+        end
 
         local far = roster.left[key] == "faction" or roster.left[key] == "server"
         if way == "CHANNEL" and not far then return end
@@ -3623,6 +4259,12 @@ do
             or id == D().id then return end
 
         if way == "WHISPER" and not (S.asking[id] or S.queue[id]) then return end
+        local senderKey = baseName(sender)
+        if not senderKey then return end
+        if peerOwnedByOther(id, senderKey) then
+            lib.stats.spoofBlocked = (lib.stats.spoofBlocked or 0) + 1
+            return
+        end
         local key = seen(sender, way)
         if not key then return end
         if activity.version then pcall(activity.version, sender, "13+", nil, true) end
@@ -3660,7 +4302,8 @@ do
                 end
                 g.n = g.n + 1
                 g.bodies[#g.bodies + 1] = body
-                if not limited and not allow(hash, 1) then limited = true end
+                local cost = pieceCost(kind, body)
+                if not limited and not allow(hash, cost) then limited = true end
                 if not limited then
                     g.taken = g.taken + 1
                     stats.received = stats.received + 1
@@ -3668,9 +4311,9 @@ do
                     local otherLang = false
                     if kind == "D" or kind == "O" or (lib.kinds[kind] and lib.kinds[kind].localized) then
                         local l, rest = body:match("^(%a%a%u%u),(.+)$")
-                        if l == loc then receive(kind, rest, hash, needed) else g.lang = g.lang + 1; otherLang = true end
+                        if l == loc then receive(kind, rest, hash, needed, sender) else g.lang = g.lang + 1; otherLang = true end
                     else
-                        receive(kind, body, hash, needed)
+                        receive(kind, body, hash, needed, sender)
                     end
                     if activity.seq > before then
                         g.new = g.new + 1
@@ -3686,7 +4329,7 @@ do
                 elseif lib.devJournal then
                     pcall(lib.devJournal, sender, way, kind, body, "cut")
                 end
-            elseif kind and v == "2" and ("NXTBFQ"):find(kind, 1, true) then
+            elseif kind and v == "2" and ("NXTBFQK"):find(kind, 1, true) then
 
                 passedBy = passedBy or {}
                 passedBy[kind] = true
@@ -3773,9 +4416,8 @@ do
         local way, t = lib.ShareGroup(), clock()
         if not way or (S.groupWay == way and t < (S.groupHelloAt or 0)) then return end
         local log = D()
-        local msg = V .. "H|" .. log.id .. "," .. b36(log.last) .. "," .. LIB_VERSION .. "|"
-        local ok, result = pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, way)
-        local sent = ok and (result == nil or result == true or result == 0)
+        local msg = V .. "H|" .. log.id .. "," .. b36(log.last) .. "," .. LIB_VERSION
+        local sent = lib.SendAddonThrottled(PREFIX, msg, way)
         S.groupWay, S.groupHelloAt = way, t + (sent and HELLO_EVERY or HELLO_FIRST)
         if sent then lib.stats.sentHellos = (lib.stats.sentHellos or 0) + 1 end
     end
@@ -3789,10 +4431,29 @@ do
         return nil
     end
 
+    local function pruneSessionTables(t)
+        for name, at in pairs(recentWhisper) do
+            if t - (tonumber(at) or 0) > 120 then recentWhisper[name] = nil end
+        end
+        for key, o in pairs(S.online) do
+            if type(o) ~= "table" or t - (tonumber(o.at) or 0) > 3600 then S.online[key] = nil end
+        end
+        for key, untilAt in pairs(unreachable) do
+            if type(untilAt) ~= "number" or untilAt <= t then
+                unreachable[key] = nil
+                unreachableCount[key] = nil
+            end
+        end
+        for who, at in pairs(pongAt) do
+            if t - (tonumber(at) or 0) > 120 then pongAt[who] = nil end
+        end
+    end
+
     function sync.check()
         local t = clock()
         if t < S.checkAt then return end
         S.checkAt = t + CHECK_EVERY
+        pruneSessionTables(t)
         local s, n = D(), now()
         for id, p in pairs(s.peers) do
             if type(p) ~= "table" or n - (tonumber(p.t) or 0) > PEER_KEEP then
@@ -3804,6 +4465,15 @@ do
                 local key = baseName(p.n)
                 if key and (S.online[key] or roster.inChannel[key]) then want(id) end
             end
+        end
+    end
+
+    function lib.RequestRefresh()
+        syncDirty = true
+        S.wantAddonHello = true
+        S.helloAt = clock() + 1
+        if not lib.ShareBusy() and lib.UsesChannel() and channelReady then
+            requestRoster()
         end
     end
 
@@ -3957,7 +4627,8 @@ do
     local function announce(list, t)
         local all = t >= S.helloAt
         if not all and not next(S.compatHello) then return false end
-        local msg = helloText()
+        local includeAddons = (not S.firstHelloSent) or S.wantAddonHello == true
+        local msg = helloText(includeAddons)
         local oldMsg = PREVIOUS .. msg:sub(2)
         local attempted, sent = false, false
         for _, w in ipairs(list) do
@@ -3974,7 +4645,11 @@ do
         end
         S.compatHello = {}
         if all then S.helloAt = t + (sent and HELLO_EVERY or HELLO_FIRST) end
-        if sent then lib.stats.sentHellos = (lib.stats.sentHellos or 0) + 1 end
+        if sent then
+            S.firstHelloSent = true
+            S.wantAddonHello = nil
+            lib.stats.sentHellos = (lib.stats.sentHellos or 0) + 1
+        end
         return attempted
     end
 
@@ -4015,10 +4690,10 @@ do
             batch.tries = batch.tries + 1
             if batch.tries < ASK_TRIES then return okAny and "new sent" or "new failed" end
 
-            S.helloAt = min(S.helloAt, t + SEND_EVERY)
+            S.helloAt = min(S.helloAt, t + 60)
         elseif batch.to >= log.last then
 
-            S.helloAt = min(S.helloAt, t + HELLO_FIRST)
+            S.helloAt = min(S.helloAt, t + 180)
         end
         L.fresh, S.freshBatch = batch.to + 1, nil
         return batch.counted and "new sent" or "new failed"
@@ -4066,10 +4741,23 @@ do
         return nil
     end
 end
+setupSync()
+end
 
 local notFoundPattern
 function lib.HideWhisperError(msg)
     if type(msg) ~= "string" or isSecret(msg) then return false end
+    local lower = msg:lower()
+    if lower:find("bayzdata[1-9]") or lower:find("bayzdata26", 1, true)
+        or lower:find("bayzuip%d") or lower:find("bayzuiqpad%d") then
+        return true
+    end
+    if sharedChannel.placing or (clock() - (sharedChannel.padActivityAt or -100) <= 8) then
+        local thr = _G.ERR_CHAT_THROTTLED
+        if type(thr) == "string" and not isSecret(thr) and thr ~= "" and msg == thr then
+            return true
+        end
+    end
     if not notFoundPattern then
         local fmt = _G.ERR_CHAT_PLAYER_NOT_FOUND_S
         if type(fmt) ~= "string" or isSecret(fmt) then return false end
@@ -4123,7 +4811,7 @@ function lib.SendTick()
 end
 
 function sharedChannel.isPad(base)
-    return base:match("^bayzdata[1-7]$") ~= nil
+    return base:match("^bayzdata[1-9]$") ~= nil
         or base:match("^bayzuip%d+$") ~= nil or base:match("^bayzuiqpad%d+$") ~= nil
 end
 
@@ -4139,23 +4827,30 @@ end
 
 lib.IsDataChannelName = isOurChannel
 
-local function removeFromChatWindows()
-    local remove = (ChatFrameUtil and ChatFrameUtil.RemoveChannel) or _G.ChatFrame_RemoveChannel
-    if type(remove) ~= "function" then return end
-    for i = 1, (NUM_CHAT_WINDOWS or 10) do
-        local frame = _G["ChatFrame" .. i]
-        if frame then pcall(remove, frame, sharedChannel.name) end
-    end
-end
-
 local TARGET_SLOT = sharedChannel.slot
 local MAX_SLOT = tonumber(MAX_WOW_CHAT_CHANNELS) or 20
 local MAX_PADS = TARGET_SLOT - 1
 local channelTiming = { join = 1, leave = 4, retry = 20 }
 local MAX_ATTEMPTS = 3
 local placing, placeFailures = false, 0
+local knownReserved = {}
+
+local function removeFromChatWindows()
+    local remove = (ChatFrameUtil and ChatFrameUtil.RemoveChannel) or _G.ChatFrame_RemoveChannel
+    if type(remove) ~= "function" then return end
+    local names = { sharedChannel.name }
+    for k = 1, MAX_PADS do names[#names + 1] = sharedChannel.padPrefix .. k end
+    for _, oldName in ipairs(sharedChannel.retired) do names[#names + 1] = oldName end
+    for i = 1, (NUM_CHAT_WINDOWS or 10) do
+        local frame = _G["ChatFrame" .. i]
+        if frame then
+            for _, chName in ipairs(names) do pcall(remove, frame, chName) end
+        end
+    end
+end
 
 local function joinByName(name)
+    sharedChannel.padActivityAt = clock()
     local join = (type(JoinTemporaryChannel) == "function" and JoinTemporaryChannel)
         or (C_ChatInfo and type(C_ChatInfo.JoinChannelByName) == "function" and C_ChatInfo.JoinChannelByName)
         or (type(JoinChannelByName) == "function" and JoinChannelByName)
@@ -4169,7 +4864,10 @@ local function joinByName(name)
 end
 
 local function leaveByName(name)
-    if channelNumber(name) and type(LeaveChannelByName) == "function" then pcall(LeaveChannelByName, name) end
+    if channelNumber(name) and type(LeaveChannelByName) == "function" then
+        sharedChannel.padActivityAt = clock()
+        pcall(LeaveChannelByName, name)
+    end
 end
 
 function lib.GeneralChannelIn()
@@ -4227,32 +4925,6 @@ local function later(seconds, fn)
     end) end
 end
 
-function lib.ResumeShareChannel()
-    if lib.ShareCombat() then return end
-    local jobs = sharedChannel.waiting
-    sharedChannel.waiting = nil
-    if jobs then
-        for _, fn in ipairs(jobs) do later(0.25, fn) end
-    end
-    if sharedChannel.needRoster and not lib.ShareGroup() then
-        sharedChannel.needRoster = nil
-        if channelReady and lib.UsesChannel() then later(0.25, requestRoster) end
-    end
-    if placing or not lib.UsesChannel() then return end
-    if sharedChannel.deferred or sharedChannel.occupied then lib.JoinChannel(); return end
-    if sharedChannel.retryAt and clock() >= sharedChannel.retryAt then
-        sharedChannel.retryAt = nil
-        placeFailures = 0
-        lib.JoinChannel()
-    elseif channelReady and clock() >= (sharedChannel.checkAt or 0) then
-        sharedChannel.checkAt = clock() + 32
-        if not channelNumber() then
-            channelReady = false
-            sharedChannel.retryAt = clock() + 16
-        end
-    end
-end
-
 local function joinedSetupChannels()
     local list = {}
     for index = 1, MAX_SLOT do
@@ -4285,6 +4957,40 @@ local function clearSetupChannels(done)
     clearNext()
 end
 
+function lib.ResumeShareChannel()
+    if lib.ShareCombat() then return end
+    local jobs = sharedChannel.waiting
+    sharedChannel.waiting = nil
+    if jobs then
+        for _, fn in ipairs(jobs) do later(0.25, fn) end
+    end
+    if sharedChannel.pendingLeave and not lib.UsesChannel() then
+        sharedChannel.pendingLeave = nil
+        leaveByName(sharedChannel.name)
+        clearSetupChannels(function() end)
+    end
+    if sharedChannel.needRoster and not lib.ShareGroup() then
+        sharedChannel.needRoster = nil
+        if channelReady and lib.UsesChannel() then later(0.25, requestRoster) end
+    end
+    if placing or not lib.UsesChannel() then return end
+    if sharedChannel.deferred or sharedChannel.occupied then
+        if not inInstance() then lib.JoinChannel() end
+        return
+    end
+    if sharedChannel.retryAt and clock() >= sharedChannel.retryAt then
+        sharedChannel.retryAt = nil
+        placeFailures = 0
+        lib.JoinChannel()
+    elseif channelReady and clock() >= (sharedChannel.checkAt or 0) then
+        sharedChannel.checkAt = clock() + 32
+        if not channelNumber() then
+            channelReady = false
+            sharedChannel.retryAt = clock() + 16
+        end
+    end
+end
+
 local function whenJoined(name, fn, tries)
     tries = tries or 0
     local index = channelNumber(name)
@@ -4293,7 +4999,8 @@ local function whenJoined(name, fn, tries)
 end
 
 local function useJoinedChannel()
-    if channelNumber() ~= TARGET_SLOT then
+    local id = channelNumber()
+    if not id or id < TARGET_SLOT then
         channelReady = false
         return false
     end
@@ -4312,6 +5019,7 @@ end
 local function finishPlacing(rebuild)
     local function pause()
         placing = false
+        sharedChannel.placing = false
         placeFailures = MAX_ATTEMPTS
         local note = lib.stats.channelJoinNotice
         if sharedChannel.occupied or not lib.UsesChannel() or note == "BANNED"
@@ -4326,9 +5034,11 @@ local function finishPlacing(rebuild)
         clearSetupChannels(function()
             if not lib.UsesChannel() then
                 placing = false
+                sharedChannel.placing = false
                 lib.LeaveChannel()
             elseif useJoinedChannel() then
                 placing = false
+                sharedChannel.placing = false
             elseif rebuild == false then
                 pause()
             else
@@ -4338,6 +5048,7 @@ local function finishPlacing(rebuild)
                 else
                     later(channelTiming.retry, function()
                         placing = false
+                        sharedChannel.placing = false
                         lib.JoinChannel()
                     end)
                 end
@@ -4345,7 +5056,7 @@ local function finishPlacing(rebuild)
         end)
     end
     local mine = joinedNumber()
-    if mine and (mine ~= TARGET_SLOT or not lib.UsesChannel()) then
+    if mine and (mine < TARGET_SLOT or not lib.UsesChannel()) then
         leaveByName(sharedChannel.name)
         later(channelTiming.leave, clean)
     else
@@ -4355,8 +5066,27 @@ end
 
 local function slotFree(index)
     if index > MAX_SLOT or type(GetChannelName) ~= "function" then return false end
+    if knownReserved[index] then return false end
     local ok, id = pcall(GetChannelName, index)
     return ok and not isSecret(id) and (not id or id == 0)
+end
+
+local function slotFreeOrOurPad(index)
+    if index > MAX_SLOT or type(GetChannelName) ~= "function" then return false end
+    local ok, id, name = pcall(GetChannelName, index)
+    if not ok or isSecret(id) then return false end
+    if not id or id == 0 then return true end
+    if type(name) == "string" and not isSecret(name) and sharedChannel.isPad(name:lower()) then
+        return true
+    end
+    return false
+end
+
+local function anyTargetSlotFree()
+    for i = TARGET_SLOT, MAX_SLOT do
+        if slotFreeOrOurPad(i) then return true end
+    end
+    return false
 end
 
 local function relocate()
@@ -4368,7 +5098,7 @@ local function relocate()
     local function joinOurs()
         if not lib.UsesChannel() then finishPlacing() return end
         if joinedNumber() then finishPlacing() return end
-        if not slotFree(TARGET_SLOT) then sharedChannel.occupied = true; finishPlacing(false) return end
+        if not anyTargetSlotFree() then sharedChannel.occupied = true; finishPlacing(false) return end
         for i = 1, TARGET_SLOT - 1 do
             if slotFree(i) then finishPlacing() return end
         end
@@ -4393,16 +5123,16 @@ local function relocate()
     local function addPad(attempt)
         if not lib.UsesChannel() then finishPlacing() return end
         if joinedNumber() then finishPlacing() return end
-        if not slotFree(TARGET_SLOT) then
+        if not anyTargetSlotFree() then
             sharedChannel.occupied = true
             finishPlacing(false)
             return
         end
-        local needPad = false
+        local lowestFree
         for slot = 1, TARGET_SLOT - 1 do
-            if slotFree(slot) then needPad = true; break end
+            if slotFree(slot) then lowestFree = slot; break end
         end
-        if not needPad then joinOurs() return end
+        if not lowestFree then joinOurs() return end
         attempt = attempt or 1
         if attempt == 1 then
             if count >= MAX_PADS then finishPlacing(false) return end
@@ -4413,6 +5143,16 @@ local function relocate()
         if not channelNumber(name) then joinByName(name) end
         whenJoined(name, function(index)
             if index then
+                if index > lowestFree then
+                    for k = lowestFree, min(index - 1, TARGET_SLOT - 1) do
+                        if slotFree(k) then knownReserved[k] = true end
+                    end
+                end
+                if index >= TARGET_SLOT then
+                    leaveByName(name)
+                    joinOurs()
+                    return
+                end
                 local wait = max(0, channelTiming.join - (clock() - requestedAt))
                 later(wait, addPad)
             elseif attempt < MAX_ATTEMPTS then
@@ -4437,26 +5177,29 @@ function lib.JoinChannel()
         end
         return
     end
-    if lib.ShareCombat() then sharedChannel.deferred = true; return end
+    if lib.ShareCombat() or inInstance() then sharedChannel.deferred = true; return end
     if placeFailures >= MAX_ATTEMPTS then
-        if not sharedChannel.occupied or not slotFree(TARGET_SLOT) then return end
+        if not sharedChannel.occupied or not anyTargetSlotFree() then return end
         placeFailures = 0
     end
     sharedChannel.occupied, sharedChannel.deferred = nil, nil
     local mine = joinedNumber()
 
-    if mine ~= TARGET_SLOT and not lib.GeneralChannelIn() and (lib.generalWaits or 0) < 12 then
+    if (not mine or mine < TARGET_SLOT) and not lib.GeneralChannelIn() and (lib.generalWaits or 0) < 12 then
         lib.generalWaits = (lib.generalWaits or 0) + 1
         later(5, lib.JoinChannel)
         return
     end
     placing = true
+    sharedChannel.placing = true
     clearSetupChannels(function()
         if not lib.UsesChannel() then
             placing = false
+            sharedChannel.placing = false
             lib.LeaveChannel()
         elseif useJoinedChannel() then
             placing = false
+            sharedChannel.placing = false
         else
             relocate()
         end
@@ -4468,17 +5211,55 @@ function lib.LeaveChannel()
     sharedChannel.retryAt, sharedChannel.retries, sharedChannel.needRoster = nil, nil, nil
     sharedChannel.occupied, sharedChannel.deferred = nil, nil
     if placing then return end
+    if InCombatLockdown and InCombatLockdown() then
+        sharedChannel.pendingLeave = true
+        return
+    end
+    sharedChannel.pendingLeave = nil
     leaveByName(sharedChannel.name)
 end
 
-if not lib.bayzdataFiltered then
-    lib.bayzdataFiltered, lib.chatFiltered = true, true
+function lib.ChannelStatus()
+    return {
+        enabled = lib.IsEnabled(),
+        usesChannel = lib.UsesChannel(),
+        name = sharedChannel.name,
+        targetSlot = TARGET_SLOT,
+        slot = channelNumber(),
+        ready = channelReady,
+        placing = placing,
+        occupied = sharedChannel.occupied == true,
+        deferred = sharedChannel.deferred == true,
+        failed = placeFailures >= MAX_ATTEMPTS,
+        failures = placeFailures,
+        notice = lib.stats.channelJoinNotice,
+        rosterCount = #roster.list,
+        rosterRaw = roster.raw,
+        channelCount = roster.channelCount,
+        display = roster.display,
+        rosterAt = roster.at,
+        rosterWhy = roster.why,
+        whisperedCount = whisperedCount,
+    }
+end
+
+if lib.chatFilterVer ~= LIB_VERSION then
     local addFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or _G.ChatFrame_AddMessageEventFilter
+    local removeFilter = (ChatFrameUtil and ChatFrameUtil.RemoveMessageEventFilter) or _G.ChatFrame_RemoveMessageEventFilter
     if type(addFilter) == "function" then
+        if lib._chatFilterFn and type(removeFilter) == "function" then
+            for _, event in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER",
+                "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE" }) do
+                pcall(removeFilter, event, lib._chatFilterFn)
+            end
+        end
         local function chatFilter(_, _, _, _, _, channelString, _, _, _, _, channelBaseName)
-            if isOurChannel(channelBaseName) or isOurChannel(channelString) then return true end
+            local check = lib.IsDataChannelName
+            if check and (check(channelBaseName) or check(channelString)) then return true end
             return false
         end
+        lib._chatFilterFn = chatFilter
+        lib.bayzdataFiltered, lib.chatFiltered, lib.chatFilterVer = true, true, LIB_VERSION
         for _, event in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER",
             "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE" }) do
             pcall(addFilter, event, chatFilter)
@@ -4510,6 +5291,7 @@ function lib.SetEnabled(on, useChannel)
     end
     if lib.UsesChannel() then
         placeFailures = 0
+        sharedChannel.pendingLeave = nil
         sharedChannel.retryAt, sharedChannel.retries = nil, nil
         if lib.started then lib.JoinChannel() end
     else
@@ -4550,6 +5332,7 @@ local function counts(shared)
     end
     return nq, nr, nd, ng
 end
+lib.Counts = counts
 
 local function rosterLine()
     local age = roster.at and format(T("seconds"), floor(clock() - roster.at)) or "-"
@@ -4573,7 +5356,9 @@ function lib.DevMode()
     local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or _G.IsAddOnLoaded
     if type(loaded) ~= "function" then return false end
     local ok, on = pcall(loaded, "BayzUI-DataDumper")
-    return ok and on == true
+    if ok and on == true then return true end
+    local ok2, on2 = pcall(loaded, "BayzUI-DevCheck")
+    return ok2 and on2 == true
 end
 
 function lib.SetupSettings()
@@ -4841,7 +5626,12 @@ function lib.SetupSettings()
             desc:SetText(T("setIntro"))
             open:SetText(T("setOpen"))
             hint:SetText(T("setHint"))
+            local look = rawget(_G, "BayzUILook")
+            if type(look) == "table" and type(look.Entry) == "function" then
+                pcall(function() look.Entry(panel, icon, heading, desc, open, hint, "/bzshare", T("setIntro")) end)
+            end
         end
+        open.bzLaunchTone = "launch"
         panel:SetScript("OnShow", texts)
         texts()
         local ok, category = pcall(S.RegisterCanvasLayoutCategory, panel, SHARE_TITLE)
@@ -4863,12 +5653,16 @@ function lib.Slash(msg)
     if msg == "channel status" or msg == "채널 상태" or (msg == "status" or msg == "상태") and not lib.DevMode() then
         if not lib.IsEnabled() then say(T("off"))
         elseif not lib.UsesChannel() then say(T("channelOff") .. "  /bzshare channel on")
-        elseif channelReady and channelNumber() then say(format(T("channelJoined"), TARGET_SLOT, sharedChannel.name))
+        elseif channelReady and channelNumber() then say(format(T("channelJoined"), channelNumber() or TARGET_SLOT, sharedChannel.name))
         elseif sharedChannel.occupied then say(T("channelSlotBusy"))
         elseif lib.ShareCombat() then say(T("channelCombat"))
         elseif placeFailures >= MAX_ATTEMPTS then
             say(T("sumChannelFailed") .. "  " .. (lib.stats.channelJoinNotice or T("channelJoinNoReply")) .. "  /bzshare channel retry")
         else say(T("channelRetry")) end
+        return
+    end
+    if (msg == "" or msg == "window" or msg == "창") and (type(lib.devWindowToggleFn) == "function" or type(lib.devWindowFn) == "function") then
+        lib.ToggleWindow()
         return
     end
     if not lib.DevMode() then
@@ -5030,76 +5824,8 @@ function lib.Slash(msg)
 end
 
 do
-local function setupWindow()
-    local WHITE = "Interface\\Buttons\\WHITE8X8"
-    local BACKDROP = { bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 }
-    local W, H, PAD = 800, 494, 12
-    local LIST_W = W - PAD * 2 - 14
-    local ROW_H, ROWS, HEAD_H = 17, 18, 18
-    local GAP, MAX_COLS, MAX_TIP = 8, 9, 15
-    local ACCENT = { 0.29, 0.78, 0.91 }
-    local BG, PANEL = { 0.071, 0.094, 0.122, 0.96 }, { 0.047, 0.067, 0.086, 0.92 }
-    local BTN, BTN_ON = { 0.114, 0.157, 0.192, 1 }, { 0.12, 0.30, 0.37, 1 }
-    local BORDER, BORDER_ON = { 0.204, 0.298, 0.357, 1 }, { 0.29, 0.78, 0.91, 1 }
-    local MUTED, BODY = { 0.65, 0.72, 0.77 }, { 0.93, 0.96, 0.97 }
-    local KIND_ORDER = { "S", "E", "Q", "V", "I", "D", "O", "L", "M", "P", "Z", "N", "X", "R", "G", "F", "T", "B", "W", "U", "J", "Y" }
-    local TABS = { "recv", "people", "sent", "kinds" }
-    local TAB_TITLES = { recv = "tabRecv", people = "tabPeople", sent = "tabSent", kinds = "tabKinds" }
-    local WAYS = { CHANNEL = "wayChannel", WHISPER = "wayWhisper", GUILD = "wayGuild", PARTY = "wayParty",
-        RAID = "wayRaid", INSTANCE_CHAT = "wayInstance" }
-
-    local LEFT_STATES = { server = "stateServer", faction = "stateFaction", noname = "stateNoName" }
-
-    local COLS = {
-        recv = { { t = "colTime", w = 94 }, { t = "colFrom", w = 140 }, { t = "colWay", w = 50 },
-            { t = "colKind", w = 124 }, { t = "colRecords", w = 40, right = true },
-            { t = "colNew", w = 52, right = true }, { t = "colWait", w = 60, right = true },
-            { t = "colKnown", w = 60, right = true }, { t = "colNote" } },
-        news = { { t = "colTime", w = 94 }, { t = "colFrom", w = 140 }, { t = "colWay", w = 50 },
-            { t = "colKind", w = 124 }, { t = "colNew", w = 52, right = true }, { t = "colContent" } },
-        people = { { t = "colName", w = 140 }, { t = "colVersion", w = 56 }, { t = "colWays", w = 100 }, { t = "colMsgs", w = 54, right = true },
-            { t = "colRecords", w = 54, right = true }, { t = "colNew", w = 52, right = true },
-            { t = "colWhispered", w = 70, right = true }, { t = "colLast", w = 52, right = true }, { t = "colState" } },
-        sent = { { t = "colTime", w = 94 }, { t = "colTo", w = 220 }, { t = "colKind", w = 130 },
-            { t = "colRecords", w = 44, right = true }, { t = "colFresh", w = 76, right = true }, { t = "colResult" } },
-        kinds = { { t = "colKind", w = 130 }, { t = "colReceived", w = 62, right = true },
-            { t = "colNew", w = 58, right = true }, { t = "colWait", w = 62, right = true },
-            { t = "colSentRecs", w = 62, right = true }, { t = "colOwn", w = 58, right = true },
-            { t = "colInUse", w = 62, right = true }, { t = "colWhere" } },
-    }
-
-    local ui = { tab = "recv", offset = 0, newOnly = false }
-    local refresh
-
-    local function view()
-        if ui.tab == "recv" and ui.newOnly then return "news" end
-        return ui.tab
-    end
-
-    local function kindName(code)
-        if type(code) ~= "string" then return "?" end
-        local key = "kind" .. code
-        local text = T(key)
-        return text ~= key and text or code
-    end
-
-    local function wayName(way)
-        local key = WAYS[way]
-        return key and T(key) or tostring(way or "?")
-    end
-
-    local function timeText(t)
-        t = tonumber(t)
-        if not t or type(date) ~= "function" then return "" end
-        if date("%Y%m%d", t) == date("%Y%m%d") then return date("%H:%M:%S", t) end
-        return date("%m-%d %H:%M", t)
-    end
-
-    local function countText(n, green)
-        n = tonumber(n) or 0
-        if green and n > 0 then return "|cff7fe07f" .. n .. "|r" end
-        return tostring(n)
-    end
+local function setupDevHelpers()
+    lib.KIND_ORDER = { "S", "E", "Q", "V", "I", "D", "O", "L", "M", "P", "Z", "N", "X", "R", "G", "F", "T", "B", "W", "U", "J", "K", "Y" }
 
     local function plain(v)
         if type(v) ~= "string" or isSecret(v) or v == "" then return nil end
@@ -5300,204 +6026,8 @@ local function setupWindow()
 
     lib.DescribeRecord = describe
 
-    local function addRecords(tip, kind, payload)
-        if type(payload) ~= "string" then
-            tip:AddLine(format(T("tipNoDetail"), activity.BODY_KEEP or 60), MUTED[1], MUTED[2], MUTED[3], true)
-            return
-        end
-        local listed, total = 0, 0
-        for body in payload:gmatch("[^;]+") do
-            total = total + 1
-            if listed < MAX_TIP then
-                listed = listed + 1
-                local ok, text = pcall(describe, kind, body)
-                tip:AddLine(ok and tostring(text) or body, BODY[1], BODY[2], BODY[3])
-            end
-        end
-        if total > listed then tip:AddLine(format(T("moreRecords"), total - listed), MUTED[1], MUTED[2], MUTED[3]) end
-    end
-
-    local function knownOf(e)
-        if e.known then return tonumber(e.known) or 0 end
-        return max(0, (tonumber(e.n) or 0) - (tonumber(e.new) or 0) - (tonumber(e.wait) or 0) - (tonumber(e.lang) or 0))
-    end
-
-    local tips = {}
-    function tips.recv(tip, e)
-        tip:AddLine(format("%s · %s · %s", tostring(e.who or "?"), wayName(e.way), kindName(e.k)),
-            ACCENT[1], ACCENT[2], ACCENT[3])
-        tip:AddLine(timeText(e.t), MUTED[1], MUTED[2], MUTED[3])
-        tip:AddLine(format(T("tipCounts"), tonumber(e.new) or 0, tonumber(e.wait) or 0, knownOf(e)),
-            MUTED[1], MUTED[2], MUTED[3])
-        addRecords(tip, e.k, e.p)
-    end
-    function tips.news(tip, e)
-        tip:AddLine(format("%s · %s · %s", tostring(e.who or "?"), wayName(e.way), kindName(e.k)),
-            ACCENT[1], ACCENT[2], ACCENT[3])
-        tip:AddLine(timeText(e.t), MUTED[1], MUTED[2], MUTED[3])
-        addRecords(tip, e.k, e.p)
-    end
-    function tips.sent(tip, e)
-        local to = wayName(e.way) .. (e.to and (": " .. tostring(e.to)) or "")
-        tip:AddLine(format("%s · %s", to, kindName(e.k)), ACCENT[1], ACCENT[2], ACCENT[3])
-        tip:AddLine(timeText(e.t), MUTED[1], MUTED[2], MUTED[3])
-        if (tonumber(e.fresh) or 0) > 0 then
-            tip:AddLine(format(T("tipFresh"), tonumber(e.fresh)), 0.5, 0.88, 0.5)
-        end
-        addRecords(tip, e.k, e.p)
-    end
-    function tips.people(tip, p)
-        tip:AddLine(tostring(p.name or "?"), ACCENT[1], ACCENT[2], ACCENT[3])
-        if p.ver then
-            tip:AddLine(format(T("tipVersion"), verText(p.ver)), BODY[1], BODY[2], BODY[3])
-        end
-        if type(p.addons) == "string" and p.addons ~= "" then
-
-            local names = {}
-            for code, folder in pairs(sync.CODES or {}) do names[folder] = code end
-            local list = {}
-            for part in p.addons:gmatch("[^,]+") do
-                local code, v = part:match("^(%u%u)(.+)$")
-                list[#list + 1] = code and ((names[code] or code) .. " " .. v) or part
-            end
-            tip:AddLine(format(T("tipAddons"), concat(list, ", ")), MUTED[1], MUTED[2], MUTED[3], true)
-        end
-        local have, last = nil, nil
-        if lib.SyncProgress then have, last = lib.SyncProgress(baseName(p.name)) end
-        if have then tip:AddLine(format(T("tipTaken"), have, last), MUTED[1], MUTED[2], MUTED[3]) end
-        if p.recs then
-            tip:AddLine(format(T("tipCounts"), tonumber(p.new) or 0, tonumber(p.wait) or 0, tonumber(p.known) or 0),
-                MUTED[1], MUTED[2], MUTED[3])
-        end
-        for way, n in pairs(type(p.ways) == "table" and p.ways or {}) do
-            tip:AddLine(format(T("tipWay"), wayName(way), tonumber(n) or 0), BODY[1], BODY[2], BODY[3])
-        end
-        local kinds = {}
-        for k, n in pairs(type(p.kinds) == "table" and p.kinds or {}) do kinds[#kinds + 1] = { k, tonumber(n) or 0 } end
-        table.sort(kinds, function(a, b) return a[2] > b[2] end)
-        for _, kv in ipairs(kinds) do
-            tip:AddLine(format(T("tipKind"), kindName(kv[1]), kv[2]), BODY[1], BODY[2], BODY[3])
-        end
-        if p.first then tip:AddLine(format(T("tipFirst"), timeText(p.first)), MUTED[1], MUTED[2], MUTED[3]) end
-    end
-
-    local builders = {}
-
-    function builders.recv()
-        local out = {}
-        local list = activity.data().recv
-        for i = #list, 1, -1 do
-            local e = list[i]
-            if type(e) == "table" then
-                local notes = {}
-                if (tonumber(e.lang) or 0) > 0 then notes[#notes + 1] = format(T("noteLang"), e.lang) end
-                if e.cut then notes[#notes + 1] = T("noteLimit") end
-                out[#out + 1] = {
-                    cells = { timeText(e.t), tostring(e.who or "?"), wayName(e.way), kindName(e.k), countText(e.n),
-                        countText(e.new, true), countText(e.wait), countText(knownOf(e)), concat(notes, ", ") },
-                    dim = (tonumber(e.t) or 0) < lib.sessionStart,
-                    entry = e,
-                }
-            end
-        end
-        return out
-    end
-
-    local function firstRecord(e)
-        return function()
-            local body = type(e.p) == "string" and e.p:match("^[^;]+")
-            if not body then return "" end
-            local ok, text = pcall(describe, e.k, body)
-            text = ok and tostring(text) or body
-            local n = tonumber(e.n) or 1
-            if n > 1 then text = text .. "  " .. format(T("moreRecords"), n - 1) end
-            return text
-        end
-    end
-
-    function builders.news()
-        local out = {}
-        local list = activity.data().news
-        for i = #list, 1, -1 do
-            local e = list[i]
-            if type(e) == "table" then
-                out[#out + 1] = {
-                    cells = { timeText(e.t), tostring(e.who or "?"), wayName(e.way), kindName(e.k),
-                        countText(e.n, true), firstRecord(e) },
-                    dim = (tonumber(e.t) or 0) < lib.sessionStart,
-                    entry = e,
-                }
-            end
-        end
-        return out
-    end
-
-    function builders.people()
-        local log = activity.data()
-        local out, seen = {}, {}
-        local t = clock()
-        local function add(key, p, m)
-            local ways = {}
-            for way in pairs(type(p.ways) == "table" and p.ways or {}) do ways[#ways + 1] = wayName(way) end
-            table.sort(ways)
-            local state = {}
-            if m then state[#state + 1] = T("stateListed") end
-            if m and m.unknown then state[#state + 1] = T("stateUnknown") end
-
-            local why = not m and LEFT_STATES[roster.left[key] or ""]
-            if why then state[#state + 1] = T(why) end
-            if (unreachable[key] or 0) > t then state[#state + 1] = T("stateAway") end
-            if (tonumber(p.notFound) or 0) > 0 then state[#state + 1] = format(T("stateNotFound"), p.notFound) end
-            if (tonumber(p.held) or 0) > 0 then state[#state + 1] = format(T("stateHeld"), p.held) end
-            local last = max(tonumber(p.last) or 0, tonumber(p.whisperedAt) or 0)
-            local name = tostring(p.name or (m and m.name) or key)
-            local ver = p.ver and verText(p.ver) or "-"
-            out[#out + 1] = {
-                cells = { name, ver, concat(ways, ", "), countText(p.msgs), countText(p.recs), countText(p.new, true),
-                    countText(p.whispered), last > 0 and ago(last, true) or "-", concat(state, ", ") },
-                dim = not m and last < lib.sessionStart,
-                entry = p.name and p or { name = name },
-                heard = tonumber(p.last) or 0, at = last, name = name,
-            }
-        end
-        for key, p in pairs(log.people) do
-            if type(p) == "table" then
-                seen[key] = true
-                add(key, p, roster.byKey[key])
-            end
-        end
-        for key, m in pairs(roster.byKey) do
-            if not seen[key] then add(key, {}, m) end
-        end
-
-        table.sort(out, function(a, b)
-            if a.heard ~= b.heard then return a.heard > b.heard end
-            if a.at ~= b.at then return a.at > b.at end
-            return a.name < b.name
-        end)
-        return out
-    end
-
-    function builders.sent()
-        local out = {}
-        local list = activity.data().sent
-        for i = #list, 1, -1 do
-            local e = list[i]
-            if type(e) == "table" then
-                local to = wayName(e.way) .. (e.to and (": " .. tostring(e.to)) or "")
-                out[#out + 1] = {
-                    cells = { timeText(e.t), to, kindName(e.k), countText(e.n), countText(e.fresh, true),
-                        e.fail and ("|cffff8080" .. format(T("resultFail"), tostring(e.fail)) .. "|r") or T("resultOk") },
-                    dim = (tonumber(e.t) or 0) < lib.sessionStart,
-                    entry = e,
-                }
-            end
-        end
-        return out
-    end
-
     local ownCache, ownAt = nil, -100
-    local function ownCounts()
+    function lib.OwnCounts()
         if ownCache and clock() - ownAt < 15 then return ownCache end
         local counts = {}
         local ok, recs = pcall(collect)
@@ -5511,7 +6041,7 @@ local function setupWindow()
     end
 
     local usedCache, usedAt = nil, -100
-    local function usedCounts()
+    function lib.UsedCounts()
         if usedCache and clock() - usedAt < 15 then return usedCache end
         local c = {}
         local function add(code, n) if n and n > 0 then c[code] = (c[code] or 0) + n end end
@@ -5588,423 +6118,88 @@ local function setupWindow()
         return c
     end
 
-    function builders.kinds()
-        local log = activity.data()
-        local own = ownCounts()
-        local used = usedCounts()
-        local codes, seen = {}, {}
-        local function addCode(c)
-            if type(c) == "string" and not seen[c] then
-                seen[c] = true
-                codes[#codes + 1] = c
+    function lib.RegisterDevWindow(fn, toggleFn)
+        if type(fn) == "function" then
+            lib.devWindowFn = fn
+            lib.devWindowToggleFn = type(toggleFn) == "function" and toggleFn or fn
+            lib.devWindowHandle = nil
+            return true
+        elseif type(fn) == "table" then
+            local mt = getmetatable(fn)
+            local openFn = (type(fn.Open) == "function" and fn.Open)
+                or (type(fn.open) == "function" and fn.open)
+                or (mt and type(mt.__call) == "function" and function(tab) return fn(tab) end)
+            local togFn = (type(fn.Toggle) == "function" and fn.Toggle)
+                or (type(fn.toggle) == "function" and fn.toggle)
+                or openFn
+            if openFn then
+                lib.devWindowHandle = fn
+                lib.devWindowFn = openFn
+                lib.devWindowToggleFn = togFn
+                return true
             end
         end
-        for _, c in ipairs(KIND_ORDER) do addCode(c) end
-        for c in pairs(log.kinds) do addCode(c) end
-        for c in pairs(own) do addCode(c) end
-        local out = {}
-        for _, c in ipairs(codes) do
-            local k = type(log.kinds[c]) == "table" and log.kinds[c] or {}
-            local r, u, s, o = tonumber(k.r) or 0, tonumber(k.u) or 0, tonumber(k.s) or 0, own[c] or 0
-            local inUse = used[c] or 0
-            local where = T("where" .. c)
-            if where == "where" .. c then where = "" end
-            out[#out + 1] = {
-                cells = { kindName(c), countText(r), countText(u, true), countText(k.w), countText(s), countText(o),
-                    countText(inUse, true), where },
-                dim = r + s + o + inUse == 0,
-            }
-        end
-        return out
+        lib.devWindowFn, lib.devWindowToggleFn, lib.devWindowHandle = nil, nil, nil
+        return false
     end
 
-    local function summary()
-        local s = lib.stats
-        local l1
+    local function printCompactStatus()
+        local st = lib.ChannelStatus()
+        local nq, nr, nd, ng = counts()
+        local chText
         if not lib.IsEnabled() then
-            l1 = T("sumOff")
+            chText = T("off")
+        elseif not lib.UsesChannel() then
+            chText = T("sumNoChannel")
+        elseif st.ready and st.slot then
+            chText = format(T("channelJoined"), st.slot, st.name)
+        elseif st.occupied then
+            chText = T("channelSlotBusy")
+        elseif st.deferred then
+            chText = T("channelCombat")
         else
-            local parts = { T("sumOn") }
-            if not lib.UsesChannel() then
-                parts[#parts + 1] = T("sumNoChannel")
-            else
-                local num = channelReady and channelNumber()
-                if num then
-                    parts[#parts + 1] = format(T("sumChannel"), num,
-                        tostring(roster.channelCount or roster.raw or "-"), #roster.list)
-                else
-                    parts[#parts + 1] = T(placeFailures >= MAX_ATTEMPTS and "sumChannelFailed" or "sumChannelWait")
-                end
-            end
-            if IsInGuild and IsInGuild() then parts[#parts + 1] = T("wayGuild") end
-            l1 = concat(parts, " · ")
+            chText = T(st.failed and "sumChannelFailed" or "sumChannelWait")
         end
-        local ways = {}
-        for way, n in pairs(s.sentWays or {}) do ways[#ways + 1] = wayName(way) .. " " .. n end
-        table.sort(ways)
-        local l2 = format(T("sumSession"), s.received or 0, s.players or 0, s.used or 0, s.waiting or 0, s.sent or 0,
-            #ways > 0 and concat(ways, ", ") or "-")
-        local res = {}
-        for way, r in pairs(s.results or {}) do
-            local done = r == "0" or r == "true" or r == "nil"
-            res[#res + 1] = wayName(way) .. " " .. (done and T("resultOk") or format(T("resultFail"), tostring(r)))
-        end
-        table.sort(res)
-        local last = #res > 0 and concat(res, ", ") or "-"
-        local note = tostring(s.note or "")
-        if note ~= "" and not note:find("sent", 1, true) and not note:find("nothing new", 1, true)
-            and note ~= "hello" then
-            last = last .. " (" .. note .. ")"
-        end
-        if lib.SyncStatus then
-            local ok, text = pcall(lib.SyncStatus, true)
-            if ok and text then last = last .. " · " .. text end
-        end
-        return l1, l2, format(T("sumLast"), last)
+        say(format("%s | %s | %s",
+            lib.IsEnabled() and T("sumOn") or T("sumOff"),
+            chText,
+            format(T("status"), nq, nr, nd, ng)))
     end
 
-    local function tint(frame, bg, border)
-        frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
-        frame:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or 1)
-    end
-
-    local function paint(frame, bg, border)
-        frame:SetBackdrop(BACKDROP)
-        tint(frame, bg, border)
-    end
-
-    local function showTip(row)
-        local item = row.item
-        local fn = tips[view()]
-        ui.tipRow = row
-        ui.tipEntry = item and item.entry
-        if not (item and item.entry and fn) then
-            if GameTooltip:GetOwner() == row then GameTooltip:Hide() end
-            return
+    function lib.ToggleWindow(tab)
+        local fn = lib.devWindowToggleFn or lib.devWindowFn
+        if type(fn) == "function" then
+            local ok, err = pcall(fn, tab)
+            if ok then return true end
+            if geterrorhandler then pcall(geterrorhandler(), err) end
         end
-        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-        pcall(fn, GameTooltip, item.entry)
-        GameTooltip:Show()
-    end
-
-    local function hideTip(row)
-        if GameTooltip:GetOwner() == row then GameTooltip:Hide() end
-        ui.tipRow, ui.tipEntry = nil, nil
-    end
-
-    local function place(fs, spec, x)
-        fs:ClearAllPoints()
-        fs:SetPoint("LEFT", fs:GetParent(), "LEFT", x, 0)
-        fs:SetWidth(spec.w or max(20, LIST_W - 10 - x))
-        fs:SetJustifyH(spec.right and "RIGHT" or "LEFT")
-    end
-
-    local function layout()
-        local v = view()
-        if ui.laidOut == v then return end
-        ui.laidOut = v
-        local cols = COLS[v]
-        local x = 8
-        for c = 1, MAX_COLS do
-            local spec = cols[c]
-            if spec then
-                place(ui.header[c], spec, x)
-                ui.header[c]:Show()
-                for i = 1, ROWS do
-                    place(ui.rows[i].cells[c], spec, x)
-                    ui.rows[i].cells[c]:Show()
-                end
-                x = x + (spec.w or 0) + GAP
-            else
-                ui.header[c]:Hide()
-                for i = 1, ROWS do ui.rows[i].cells[c]:Hide() end
-            end
+        if not lib.DevMode() then
+            lib.OpenSettings(true)
+            return false
         end
-    end
-
-    local function draw()
-        local data = ui.data or {}
-        local cols = COLS[view()]
-        for c = 1, #cols do ui.header[c]:SetText(T(cols[c].t)) end
-        for i = 1, ROWS do
-            local row = ui.rows[i]
-            local item = data[ui.offset + i]
-            row.item = item
-            if item then
-                local shade = item.dim and 0.71 or 0.97
-                for c = 1, #cols do
-                    local fs = row.cells[c]
-                    local text = item.cells[c]
-
-                    if type(text) == "function" then
-                        local ok, value = pcall(text)
-                        text = ok and value or ""
-                    end
-                    fs:SetText(tostring(text or ""))
-                    fs:SetTextColor(shade, shade, shade)
-                end
-                row:Show()
-            else
-                row:Hide()
-            end
-        end
-        ui.empty:SetText(#data == 0 and T("emptyList") or "")
-        ui.range:SetText(format("%d-%d / %d", #data > 0 and ui.offset + 1 or 0, min(#data, ui.offset + ROWS), #data))
-
-        local row = ui.tipRow
-        if row and GameTooltip:GetOwner() == row and (row.item and row.item.entry) ~= ui.tipEntry then showTip(row) end
-    end
-
-    refresh = function()
-        local f = ui.frame
-        if not (f and f:IsShown()) then return end
-        layout()
-        ui.title:SetText(T("winTitle"))
-        local ok, l1, l2, l3 = pcall(summary)
-        if ok then
-            ui.lines[1]:SetText(l1)
-            ui.lines[2]:SetText(l2)
-            ui.lines[3]:SetText(l3)
-        end
-        for _, b in ipairs(ui.tabs) do
-            b.text:SetText(T(TAB_TITLES[b.key]))
-            if b.key == ui.tab then tint(b, BTN_ON, BORDER_ON) else tint(b, BTN, BORDER) end
-            if ns.Skin then ns.Skin.Select(b, b.key == ui.tab) end
-        end
-        ui.shareBtn.text:SetText(lib.IsEnabled() and T("btnShareOn") or T("btnShareOff"))
-        ui.channelBtn.text:SetText(not lib.ChannelSelected() and T("btnChannelOff") or T("btnChannelOn"))
-        ui.tipBtn.text:SetText(lib.TooltipLinesOn() and T("btnTipOn") or T("btnTipOff"))
-        ui.clearBtn.text:SetText(T("btnClear"))
-        ui.viewBtn.text:SetText(ui.newOnly and T("btnViewNew") or T("btnViewAll"))
-        if ui.tab == "recv" then ui.viewBtn:Show() else ui.viewBtn:Hide() end
-        ui.since:SetText(format(T("logSince"), timeText(activity.data().since)))
-        local okRows, rows = pcall(builders[view()])
-        ui.data = okRows and type(rows) == "table" and rows or {}
-        local maxOffset = max(0, #ui.data - ROWS)
-        if ui.offset > maxOffset then ui.offset = maxOffset end
-        ui.bar:SetMinMaxValues(0, maxOffset)
-        ui.bar:SetValue(ui.offset)
-        draw()
-    end
-
-    local function makeButton(parent, w, h, onClick)
-        local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
-        b:SetSize(w, h)
-        paint(b, BTN, BORDER)
-        if ns.Skin then ns.Skin.Button(b) end
-        local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        fs:SetPoint("CENTER")
-        b.text = fs
-        local hl = b:CreateTexture(nil, "HIGHLIGHT")
-        hl:SetAllPoints()
-        hl:SetColorTexture(1, 1, 1, 0.08)
-        b:SetScript("OnClick", onClick)
-        return b
-    end
-
-    local function build()
-        local f = CreateFrame("Frame", "BayzUIShareWindow", UIParent, "BackdropTemplate")
-        f:Hide()
-        ui.frame = f
-        f:SetSize(W, H)
-        f:SetPoint("CENTER")
-        f:SetFrameStrata("DIALOG")
-        f:SetToplevel(true)
-        f:SetClampedToScreen(true)
-        f:EnableMouse(true)
-        f:SetMovable(true)
-        f:RegisterForDrag("LeftButton")
-        f:SetScript("OnDragStart", function(self) self:StartMoving() end)
-        f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
-        paint(f, BG, BORDER)
-        if ns.Skin then ns.Skin.Window(f) end
-        if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "BayzUIShareWindow") end
-
-        ui.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        ui.title:SetPoint("TOPLEFT", PAD, -10)
-        ui.title:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
-        local close = makeButton(f, 28, 22, function() f:Hide() end)
-        close:SetPoint("TOPRIGHT", -PAD, -8)
-        close.text:SetText("X")
-        if ns.Skin then ns.Skin.Button(close, "red") end
-
-        ui.lines = {}
-        for i = 1, 3 do
-            local fs = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            fs:SetPoint("TOPLEFT", PAD, -36 - (i - 1) * 16)
-            fs:SetWidth(W - PAD * 2)
-            fs:SetJustifyH("LEFT")
-            fs:SetWordWrap(false)
-            ui.lines[i] = fs
-        end
-
-        ui.tabs = {}
-        for i, key in ipairs(TABS) do
-            local b = makeButton(f, 124, 22, function()
-                ui.tab = key
-                ui.offset = 0
-                refresh()
-            end)
-            b:SetPoint("TOPLEFT", PAD + (i - 1) * 128, -88)
-            b.key = key
-            ui.tabs[i] = b
-        end
-
-        ui.viewBtn = makeButton(f, 150, 22, function()
-            ui.newOnly = not ui.newOnly
-            ui.offset = 0
-            refresh()
-        end)
-        ui.viewBtn:SetPoint("TOPRIGHT", -(PAD + 14), -88)
-
-        local list = CreateFrame("Frame", nil, f, "BackdropTemplate")
-        list:SetPoint("TOPLEFT", PAD, -118)
-        list:SetSize(LIST_W, HEAD_H + ROWS * ROW_H + 8)
-        paint(list, PANEL, BORDER)
-        if ns.Skin then ns.Skin.Card(list) end
-        list:EnableMouseWheel(true)
-
-        local head = CreateFrame("Frame", nil, list)
-        head:SetPoint("TOPLEFT", 0, -2)
-        head:SetSize(LIST_W, HEAD_H)
-        ui.header = {}
-        for c = 1, MAX_COLS do
-            local fs = head:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            fs:SetWordWrap(false)
-            ui.header[c] = fs
-        end
-        local rule = list:CreateTexture(nil, "ARTWORK")
-        rule:SetColorTexture(BORDER[1], BORDER[2], BORDER[3], 1)
-        rule:SetPoint("TOPLEFT", 1, -(HEAD_H + 3))
-        rule:SetPoint("TOPRIGHT", -1, -(HEAD_H + 3))
-        rule:SetHeight(1)
-
-        ui.rows = {}
-        for i = 1, ROWS do
-            local row = CreateFrame("Button", nil, list)
-            row:SetSize(LIST_W - 2, ROW_H)
-            row:SetPoint("TOPLEFT", 1, -(HEAD_H + 5 + (i - 1) * ROW_H))
-            if i % 2 == 0 then
-                local stripe = row:CreateTexture(nil, "BACKGROUND")
-                stripe:SetAllPoints()
-                stripe:SetColorTexture(0.68, 0.82, 1, 0.065)
-            end
-            local hl = row:CreateTexture(nil, "HIGHLIGHT")
-            hl:SetAllPoints()
-            hl:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.12)
-            row.cells = {}
-            for c = 1, MAX_COLS do
-                local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                fs:SetWordWrap(false)
-                row.cells[c] = fs
-            end
-            row:SetScript("OnEnter", showTip)
-            row:SetScript("OnLeave", hideTip)
-
-            row:EnableMouseWheel(true)
-            row:SetScript("OnMouseWheel", function(_, delta)
-                local wheel = list:GetScript("OnMouseWheel")
-                if wheel then wheel(list, delta) end
-            end)
-            ui.rows[i] = row
-        end
-        ui.empty = list:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        ui.empty:SetPoint("CENTER", 0, -8)
-
-        local bar = CreateFrame("Slider", nil, f, "BackdropTemplate")
-        bar:SetPoint("TOPLEFT", list, "TOPRIGHT", 4, 0)
-        bar:SetPoint("BOTTOMLEFT", list, "BOTTOMRIGHT", 4, 0)
-        bar:SetWidth(10)
-        bar:SetOrientation("VERTICAL")
-        paint(bar, PANEL, BORDER)
-        if ns.Skin then ns.Skin.Input(bar) end
-        local thumb = bar:CreateTexture(nil, "OVERLAY")
-        thumb:SetColorTexture(0.30, 0.45, 0.55, 1)
-        thumb:SetSize(8, 30)
-        bar:SetThumbTexture(thumb)
-        bar:SetMinMaxValues(0, 0)
-        bar:SetValueStep(1)
-        if bar.SetObeyStepOnDrag then bar:SetObeyStepOnDrag(true) end
-        bar:SetValue(0)
-        bar:SetScript("OnValueChanged", function(_, v)
-            local o = floor((tonumber(v) or 0) + 0.5)
-            if o ~= ui.offset then
-                ui.offset = o
-                draw()
-            end
-        end)
-        ui.bar = bar
-        list:SetScript("OnMouseWheel", function(_, delta)
-            local step = (IsShiftKeyDown and IsShiftKeyDown()) and ROWS or 3
-            bar:SetValue(max(0, ui.offset - delta * step))
-        end)
-
-        ui.shareBtn = makeButton(f, 120, 22, function()
-            lib.SetEnabled(not lib.IsEnabled())
-            say(lib.IsEnabled() and T("on") or T("off"))
-            refresh()
-        end)
-        ui.shareBtn:SetPoint("BOTTOMLEFT", PAD, 12)
-        ui.channelBtn = makeButton(f, 120, 22, function()
-            lib.SetEnabled(lib.IsEnabled(), not lib.ChannelSelected())
-            say(not lib.ChannelSelected() and T("channelOff") or T("channelOn"))
-            refresh()
-        end)
-        ui.channelBtn:SetPoint("LEFT", ui.shareBtn, "RIGHT", 6, 0)
-
-        ui.tipBtn = makeButton(f, 120, 22, function()
-            lib.SetTooltipLines(not lib.TooltipLinesOn())
-            say(lib.TooltipLinesOn() and T("tipLinesOn") or T("tipLinesOff"))
-            refresh()
-        end)
-        ui.tipBtn:SetPoint("LEFT", ui.channelBtn, "RIGHT", 6, 0)
-        ui.clearBtn = makeButton(f, 110, 22, function()
-            activity.clear()
-            ui.offset = 0
-            refresh()
-        end)
-        ui.clearBtn:SetPoint("BOTTOMRIGHT", -PAD, 12)
-        if ns.Skin then ns.Skin.Button(ui.clearBtn, "red") end
-        ui.since = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        ui.since:SetPoint("RIGHT", ui.clearBtn, "LEFT", -10, 0)
-        ui.range = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        ui.range:SetPoint("RIGHT", ui.since, "LEFT", -14, 0)
-
-        local elapsed = 0
-        f:SetScript("OnUpdate", function(_, dt)
-            elapsed = elapsed + (tonumber(dt) or 0)
-            if elapsed >= 1 then
-                elapsed = 0
-                refresh()
-            end
-        end)
-        f:SetScript("OnShow", function() refresh() end)
-
-        local pad = _G.BayzUI_GamePad
-        if type(pad) == "table" and type(pad.RegisterWindow) == "function" then pcall(pad.RegisterWindow, f) end
-        return f
-    end
-
-    function lib.ToggleWindow()
-        if not lib.DevMode() then return lib.OpenSettings() end
-        local f = ui.frame or build()
-        if f:IsShown() then f:Hide() else f:Show() end
+        printCompactStatus()
+        return false
     end
 
     function lib.OpenWindow(tab)
-        if not lib.DevMode() then return lib.OpenSettings() end
-        local f = ui.frame or build()
-        if TAB_TITLES[tab] then
-            ui.tab = tab
-            ui.offset = 0
+        if type(lib.devWindowFn) == "function" then
+            local ok, err = pcall(lib.devWindowFn, tab)
+            if ok then return true end
+            if geterrorhandler then pcall(geterrorhandler(), err) end
         end
-        f:Show()
-        refresh()
+        if not lib.DevMode() then
+            lib.OpenSettings(false)
+            return false
+        end
+        printCompactStatus()
+        return false
     end
 end
-setupWindow()
+setupDevHelpers()
 end
 
+do
+local function setupTooltips()
 local TIP_SOURCES = 3
 local TIP_SOURCES_SHIFT = 10
 local NAMES_PER_LINE = 3
@@ -6055,12 +6250,13 @@ local function namesText(names, total)
 end
 
 function lib.DropText(itemID, shift, checkpoint)
-    itemID = tonumber(itemID)
+    itemID = safeNum(itemID)
     local index = itemID and lib.Lookup("drops")
     local list = index and index[itemID]
     if not list or #list == 0 then return nil end
 
     local mine, limit = lib.Data().drops, tipLimit(shift)
+    local earlyExit = (limit == TIP_SOURCES)
     local names, seen, total, shared = {}, {}, 0, 0
     for i, src in ipairs(list) do
         local name = lib.SourceName(src)
@@ -6070,6 +6266,7 @@ function lib.DropText(itemID, shift, checkpoint)
             local record = mine[src]
             if type(record) == "table" and record[itemID] == "s" then shared = shared + 1 end
             if #names < limit then names[#names + 1] = name end
+            if earlyExit and total >= COMMON_DROP then break end
         end
         if checkpoint and i % 16 == 0 then checkpoint() end
     end
@@ -6130,7 +6327,7 @@ lib.DefineLookup("scrolls", {
         if type(getInstant) ~= "function" then return { index = index } end
         for _, id in ipairs(list) do
             local okInfo, _, _, _, _, _, classID = pcall(getInstant, id)
-            if okInfo and classID == RECIPE_CLASS then
+            if okInfo and not isSecret(classID) and classID == RECIPE_CLASS then
                 local okName, name = false, nil
                 if getName then okName, name = pcall(getName, id) end
                 if okName and type(name) == "string" and not isSecret(name) then
@@ -6248,18 +6445,21 @@ local function distanceTo(here, npcID)
 end
 
 function lib.VendorText(itemID, shift, checkpoint)
-    local list = lib.GetVendors(itemID)
+    itemID = safeNum(itemID)
+    local list = itemID and lib.GetVendors(itemID)
     if not list or #list == 0 then return nil end
     local limit = tipLimit(shift)
+    local earlyExit = (limit == TIP_SOURCES)
     local names, distances, seen, shared, total = {}, {}, {}, 0, 0
     local here = #list > limit and playerSpot() or nil
-    local others = lib.vendorsFromOthers and lib.vendorsFromOthers[tonumber(itemID)]
+    local others = lib.vendorsFromOthers and lib.vendorsFromOthers[itemID]
     for i, npcID in ipairs(list) do
         local name = lib.SourceName("n" .. npcID)
         if name and not seen[name] then
             seen[name] = true
             total = total + 1
             if others and others[npcID] then shared = shared + 1 end
+            if earlyExit and total >= COMMON_DROP then break end
             if limit > TIP_SOURCES or total < COMMON_DROP then
                 local d = distanceTo(here, npcID) or math.huge
                 local pos = #names + 1
@@ -6303,6 +6503,996 @@ function lib.OnUnitTooltip(tip, data)
     tip:AddLine(format(r.shared and T("seenShared") or T("seen"), ago(r.t)), 0.6, 0.8, 1)
     addTag(tip)
 end
+end
+setupTooltips()
+end
+
+do
+local function setupLiveLane()
+    local EPHEM_MAX_BODY = 235
+    local EPHEM_SENDER_LIMIT = 40
+    local EPHEM_KIND_DEFAULT_LIMIT = 12
+    local MARKET_TTL = 24 * 3600
+    local MARKET_MAX_ITEMS = 1000
+    local MARKET_MAX_REPORTERS = 20
+    local MARKET_MIN_REPORTERS = 3
+    local LIVE_RARE_TTL = 3 * 3600
+    local LIVE_RARE_MAX = 200
+    local LIVE_RECIPE_TTL = 30 * 86400
+    local LIVE_RECIPE_MAX = 500
+    local LIVE_NODE_TTL = 15 * 60
+    local LIVE_NODE_MAX_MAP = 60
+    local LIVE_VENDOR_TTL = 30 * 60
+    local LIVE_VENDOR_MAX = 300
+    local LIVE_WB_TTL = 2 * 3600
+    local WB_COOLDOWNS = { ONY = 6 * 3600, NEF = 8 * 3600, REND = 3 * 3600, ZG = 0 }
+
+    lib.ephemeral = lib.ephemeral or {}
+    lib.live = lib.live or { R = {}, H = {}, V = {}, W = {} }
+    lib.live.R = lib.live.R or {}
+    lib.live.H = lib.live.H or {}
+    lib.live.V = lib.live.V or {}
+    lib.live.W = lib.live.W or {}
+    lib.liveStats = lib.liveStats or { sent = 0, received = 0, accepted = 0, dropped = 0, byKind = {} }
+    lib.liveStats.byKind = lib.liveStats.byKind or {}
+
+    local currentLayer = 0
+    local ephemSenderWindow = newRecentCache(60, 2048, true)
+    local ephemKindWindow = newRecentCache(60, 4096, true)
+    local lastSentByKind = {}
+    local dedupSent = {}
+
+    local function allowEphem(cache, key, limit)
+        local row = cache(key, newCounter)
+        if not row then return false end
+        if row.n >= limit then return false end
+        row.n = row.n + 1
+        return true
+    end
+
+    local function kindStats(code)
+        local row = lib.liveStats.byKind[code]
+        if not row then
+            row = { sent = 0, received = 0, accepted = 0, dropped = 0 }
+            lib.liveStats.byKind[code] = row
+        end
+        return row
+    end
+
+    local function ownHash()
+        isMe("")
+        return senderHash(playerWithSurname or playerName or "me")
+    end
+
+    function lib.CurrentLayer()
+        return currentLayer
+    end
+
+    function lib.SetCurrentLayer(layerID)
+        local n = intIn(layerID, 0, 9999999)
+        if n then currentLayer = n end
+        return currentLayer
+    end
+
+    function lib.RegisterEphemeral(code, spec)
+        if type(code) ~= "string" or not code:match("^%u$") or type(spec) ~= "table" then return false end
+        lib.ephemeral[code] = spec
+        return true
+    end
+
+    function lib.SendEphemeral(code, body, opts)
+        if not lib.IsEnabled() or lib.ShareCombat() then return false, "busy" end
+        if type(code) ~= "string" or not code:match("^%u$") then return false, "bad code" end
+        if type(body) ~= "string" or body == "" or #body > EPHEM_MAX_BODY or isSecret(body) then return false, "bad body" end
+        if body:find("[\1-\31\127|]") or body:find("\0", 1, true) then return false, "bad chars" end
+        opts = type(opts) == "table" and opts or nil
+        local spec = lib.ephemeral[code]
+        local t = clock()
+        local minGap = (spec and tonumber(spec.sendInterval)) or 1
+        if not (opts and opts.force) and t - (lastSentByKind[code] or -100) < minGap then
+            return false, "cooldown"
+        end
+        local ways = {}
+        if opts and type(opts.way) == "string" then
+            if opts.way == "CHANNEL" then
+                local ch = opts.target or channelNumber()
+                if ch and ch >= sharedChannel.slot and lib.UsesChannel() then
+                    ways[1] = { "CHANNEL", ch }
+                end
+            else
+                ways[1] = { opts.way, opts.target }
+            end
+        else
+            local ch = channelReady and lib.UsesChannel() and channelNumber()
+            if ch then
+                ways[#ways + 1] = { "CHANNEL", ch }
+                if opts and opts.alsoGuild and IsInGuild and IsInGuild() then
+                    ways[#ways + 1] = { "GUILD" }
+                end
+            elseif IsInGuild and IsInGuild() and not (opts and opts.channelOnly) then
+                ways[#ways + 1] = { "GUILD" }
+            end
+        end
+        if #ways == 0 then return false, "no target" end
+        local msg = "4E|" .. code .. "|" .. body
+        local anySent, lastWhy = false, "failed"
+        for _, w in ipairs(ways) do
+            local ok, why = lib.SendAddonThrottled(PREFIX, msg, w[1], w[2])
+            if ok then
+                anySent = true
+            else
+                lastWhy = why or lastWhy
+            end
+        end
+        if anySent then
+            lastSentByKind[code] = t
+            lib.liveStats.sent = (lib.liveStats.sent or 0) + 1
+            local ks = kindStats(code)
+            ks.sent = ks.sent + 1
+            return true
+        end
+        return false, lastWhy
+    end
+
+    function lib.OnEphemeralMessage(text, way, sender)
+        if not lib.IsEnabled() or type(text) ~= "string" or type(sender) ~= "string" then return end
+        local code, body = text:match("^4E|(%u)|(.+)$")
+        if not code or not body or #body > EPHEM_MAX_BODY or body:find("[\1-\31\127|]") or body:find("\0", 1, true) then
+            lib.liveStats.dropped = (lib.liveStats.dropped or 0) + 1
+            return
+        end
+        local ks = kindStats(code)
+        lib.liveStats.received = (lib.liveStats.received or 0) + 1
+        ks.received = ks.received + 1
+        local spec = lib.ephemeral[code]
+        if type(spec) ~= "table" or type(spec.receive) ~= "function" then
+            lib.liveStats.dropped = (lib.liveStats.dropped or 0) + 1
+            ks.dropped = ks.dropped + 1
+            return
+        end
+        local hash = senderHash(sender)
+        if not allowEphem(ephemSenderWindow, hash, EPHEM_SENDER_LIMIT)
+            or not allowEphem(ephemKindWindow, hash .. ":" .. code, tonumber(spec.rateLimit) or EPHEM_KIND_DEFAULT_LIMIT) then
+            lib.liveStats.dropped = (lib.liveStats.dropped or 0) + 1
+            ks.dropped = ks.dropped + 1
+            return
+        end
+        local ok, accepted = pcall(spec.receive, body, hash, way, sender)
+        if ok and accepted then
+            lib.liveStats.accepted = (lib.liveStats.accepted or 0) + 1
+            ks.accepted = ks.accepted + 1
+        else
+            lib.liveStats.dropped = (lib.liveStats.dropped or 0) + 1
+            ks.dropped = ks.dropped + 1
+        end
+        flushChanged()
+    end
+
+    -- Helper for compact persistent liveCache (only A and C)
+    local function liveCache()
+        local d = lib.Data()
+        if type(d.liveCache) ~= "table" then d.liveCache = {} end
+        return d.liveCache
+    end
+
+    -- ---- Engine A: AH Market Price Snapshots (realm+faction scoped, TTL 24h) ----
+    local function marketScope()
+        local realm = safeRealm(GetNormalizedRealmName)
+        if realm == "" then realm = safeRealm(GetRealmName) end
+        if realm == "" then realm = "Unknown" end
+        return realm .. ":" .. (lib.MySide() or "N")
+    end
+
+    local function marketStore(create)
+        local c = lib.Data().liveCache
+        local a = type(c) == "table" and c.A or nil
+        local scope = marketScope()
+        if type(a) ~= "table" or type(a[scope]) ~= "table" then
+            if not create then return nil end
+            c = liveCache()
+            if type(c.A) ~= "table" then c.A = {} end
+            if type(c.A[scope]) ~= "table" then c.A[scope] = {} end
+            return c.A[scope]
+        end
+        return a[scope]
+    end
+
+    local function medianOf(sorted)
+        local n = #sorted
+        if n == 0 then return nil end
+        if n % 2 == 1 then return sorted[floor(n / 2) + 1] end
+        return floor((sorted[n / 2] + sorted[n / 2 + 1]) / 2)
+    end
+
+    local function computeMarketSummary(rec, t)
+        if type(rec) ~= "table" or type(rec.s) ~= "table" then return nil end
+        local quotes = {}
+        for h, q in pairs(rec.s) do
+            if type(q) ~= "table" or t - (tonumber(q.t) or 0) > MARKET_TTL
+                or type(q.p) ~= "number" or q.p <= 0 then
+                rec.s[h] = nil
+            else
+                quotes[#quotes + 1] = q
+            end
+        end
+        if #quotes < MARKET_MIN_REPORTERS then return nil end
+        local prices = {}
+        for i = 1, #quotes do prices[i] = quotes[i].p end
+        table.sort(prices)
+        local rawMed = medianOf(prices)
+        if not rawMed or rawMed <= 0 then return nil end
+        local lo, hi = rawMed * 0.3, rawMed * 3.0
+        local inPrices, inQtys, latestAt = {}, {}, 0
+        for i = 1, #quotes do
+            local q = quotes[i]
+            if q.p >= lo and q.p <= hi then
+                inPrices[#inPrices + 1] = q.p
+                inQtys[#inQtys + 1] = tonumber(q.q) or 1
+                if q.t > latestAt then latestAt = q.t end
+            end
+        end
+        if #inPrices < MARKET_MIN_REPORTERS then return nil end
+        table.sort(inPrices)
+        table.sort(inQtys)
+        return {
+            unit = medianOf(inPrices),
+            reporters = #inPrices,
+            updatedAt = latestAt,
+            qty = medianOf(inQtys) or 1,
+        }
+    end
+
+    local function recordMarketQuote(itemID, copper, qty, hash, t)
+        local store = marketStore(true)
+        local rec = store[itemID]
+        if type(rec) ~= "table" then
+            local n, oldID, oldT = 0, nil, HUGE
+            for k, v in pairs(store) do
+                n = n + 1
+                local vt = type(v) == "table" and tonumber(v.t) or 0
+                if vt < oldT then oldID, oldT = k, vt end
+            end
+            if n >= MARKET_MAX_ITEMS and oldID then store[oldID] = nil end
+            rec = { s = {}, t = t }
+            store[itemID] = rec
+        end
+        if type(rec.s) ~= "table" then rec.s = {} end
+        if not rec.s[hash] then
+            local cnt, oldH, oldT = 0, nil, HUGE
+            for h, q in pairs(rec.s) do
+                cnt = cnt + 1
+                local qt = type(q) == "table" and tonumber(q.t) or 0
+                if qt < oldT then oldH, oldT = h, qt end
+            end
+            if cnt >= MARKET_MAX_REPORTERS and oldH then rec.s[oldH] = nil end
+        end
+        rec.s[hash] = { p = copper, q = qty, t = t }
+        rec.t = t
+        return true
+    end
+
+    function lib.ReportMarketSnapshot(entries)
+        if type(entries) ~= "table" or not lib.IsEnabled() then return false end
+        local side = lib.MySide() or "N"
+        local t = now()
+        local meH = ownHash()
+        local parts, batches, head = {}, {}, side .. ","
+        local size = #head
+        local accepted = 0
+        for i = 1, #entries do
+            local e = entries[i]
+            if type(e) == "table" then
+                local itemID = intIn(e.itemID or e.id or e[1], 1, 10000000)
+                local copper = intIn(e.unit or e.copper or e.price or e[2], 1, 999999999)
+                local qty = intIn(e.qty or e.count or e[3] or 1, 1, 999999)
+                if itemID and copper and qty then
+                    recordMarketQuote(itemID, copper, qty, meH, t)
+                    accepted = accepted + 1
+                    local token = b36(itemID) .. ":" .. b36(copper) .. ":" .. b36(qty)
+                    if size + #token + 1 > EPHEM_MAX_BODY then
+                        if #parts > 0 then batches[#batches + 1] = head .. concat(parts, ";") end
+                        parts, size = {}, #head
+                    end
+                    parts[#parts + 1] = token
+                    size = size + #token + 1
+                end
+            end
+        end
+        if #parts > 0 then batches[#batches + 1] = head .. concat(parts, ";") end
+        if accepted > 0 then changed("market") end
+        local sent = 0
+        local maxBatches = min(#batches, 6)
+        for i = 1, maxBatches do
+            local payload = batches[i]
+            if i == 1 then
+                if lib.SendEphemeral("A", payload, { force = true }) then sent = sent + 1 end
+            else
+                later((i - 1) * 1.5, function()
+                    lib.SendEphemeral("A", payload, { force = true })
+                end)
+                sent = sent + 1
+            end
+        end
+        return accepted > 0, sent
+    end
+
+    function lib.GetCommunityPrice(itemID)
+        itemID = intIn(itemID, 1, 10000000)
+        if not itemID then return nil end
+        local store = marketStore(false)
+        if not store then return nil end
+        local rec = store[itemID]
+        if type(rec) ~= "table" then return nil end
+        local summary = computeMarketSummary(rec, now())
+        if not summary and (type(rec.s) ~= "table" or next(rec.s) == nil) then
+            store[itemID] = nil
+        end
+        return summary
+    end
+
+    lib.RegisterEphemeral("A", {
+        rateLimit = 20,
+        sendInterval = 1,
+        receive = function(body, hash)
+            local side, list = body:match("^([AHN]),(.+)$")
+            if not side or not list then return false end
+            local myS = lib.MySide()
+            if myS and side ~= myS then return false end
+            local t = now()
+            local count, any = 0, false
+            for token in list:gmatch("[^;]+") do
+                count = count + 1
+                if count > 24 then break end
+                local idS, cpS, qtS = token:match("^(%w+):(%w+):(%w+)$")
+                local itemID = idS and intIn(tonumber(idS, 36), 1, 10000000)
+                local copper = cpS and intIn(tonumber(cpS, 36), 1, 999999999)
+                local qty = qtS and intIn(tonumber(qtS, 36), 1, 999999)
+                if itemID and copper and qty then
+                    recordMarketQuote(itemID, copper, qty, hash, t)
+                    any = true
+                end
+            end
+            if any then changed("market") end
+            return any
+        end,
+    })
+
+    -- ---- Engine R: Live Layer-Aware Rare Sightings & Kill Timers (RAM, TTL 3h) ----
+    local function pruneLiveRares(t)
+        local store = lib.live.R
+        for npcID, layers in pairs(store) do
+            if type(layers) ~= "table" then
+                store[npcID] = nil
+            else
+                for lyr, e in pairs(layers) do
+                    if type(e) ~= "table" or t - (tonumber(e.seenAt) or 0) > LIVE_RARE_TTL then
+                        layers[lyr] = nil
+                    end
+                end
+                if next(layers) == nil then store[npcID] = nil end
+            end
+        end
+    end
+
+    local function storeLiveRare(npcID, mapID, x, y, hpPct, layer, seenAt, shared)
+        local store = lib.live.R
+        local layers = store[npcID]
+        if type(layers) ~= "table" then
+            local n, oldID, oldT = 0, nil, HUGE
+            for id, ls in pairs(store) do
+                n = n + 1
+                local best = 0
+                for _, e in pairs(ls) do
+                    if type(e) == "table" and (tonumber(e.seenAt) or 0) > best then best = e.seenAt end
+                end
+                if best < oldT then oldID, oldT = id, best end
+            end
+            if n >= LIVE_RARE_MAX and oldID then store[oldID] = nil end
+            layers = {}
+            store[npcID] = layers
+        end
+        local cur = layers[layer]
+        local alive = hpPct > 0
+        if type(cur) == "table" then
+            if cur.seenAt > seenAt + 5 and not (cur.alive and not alive and seenAt >= cur.seenAt - 30) then
+                return false
+            end
+            if not cur.alive and alive and seenAt < cur.seenAt then
+                return false
+            end
+        end
+        local entry = {
+            npcID = npcID,
+            mapID = mapID,
+            x = x,
+            y = y,
+            hpPct = hpPct,
+            alive = alive,
+            layer = layer,
+            seenAt = seenAt,
+            killedAt = (not alive) and seenAt or nil,
+            shared = shared and true or false,
+        }
+        layers[layer] = entry
+        return true
+    end
+
+    function lib.ReportLiveRare(npcID, mapID, x, y, hpPct, layer)
+        npcID = intIn(npcID, 1, 10000000)
+        mapID = intIn(mapID, 1, 100000)
+        x = numIn(x, 0, 1)
+        y = numIn(y, 0, 1)
+        hpPct = intIn(hpPct == nil and 100 or hpPct, 0, 100)
+        layer = intIn(layer == nil and currentLayer or layer, 0, 9999999)
+        if not (npcID and mapID and x and y and hpPct and layer) then return false end
+        local t = now()
+        storeLiveRare(npcID, mapID, x, y, hpPct, layer, t, false)
+        changed("liveRare")
+        changed("rare")
+        flushChanged()
+        local dKey = "R:" .. npcID .. ":" .. layer .. ":" .. (hpPct == 0 and "0" or "1")
+        local c = clock()
+        if c - (dedupSent[dKey] or -100) >= 30 then
+            dedupSent[dKey] = c
+            local body = format("%d,%d,%d,%d,%d,%d,0",
+                npcID, mapID, floor(x * 1000 + 0.5), floor(y * 1000 + 0.5), hpPct, layer)
+            lib.SendEphemeral("R", body, { force = hpPct == 0 })
+        end
+        return true
+    end
+
+    function lib.GetLiveRare(npcID, layer)
+        npcID = intIn(npcID, 1, 10000000)
+        if not npcID then return nil end
+        local layers = lib.live.R[npcID]
+        if type(layers) ~= "table" then return nil end
+        local t = now()
+        local wantLayer = intIn(layer, 0, 9999999) or (currentLayer > 0 and currentLayer or nil)
+        if wantLayer and type(layers[wantLayer]) == "table" then
+            local e = layers[wantLayer]
+            if t - (tonumber(e.seenAt) or 0) <= LIVE_RARE_TTL then return e end
+            layers[wantLayer] = nil
+        end
+        local best
+        for lyr, e in pairs(layers) do
+            if type(e) ~= "table" or t - (tonumber(e.seenAt) or 0) > LIVE_RARE_TTL then
+                layers[lyr] = nil
+            elseif not best or e.seenAt > best.seenAt then
+                best = e
+            end
+        end
+        if next(layers) == nil then lib.live.R[npcID] = nil end
+        return best
+    end
+
+    function lib.GetAllLiveRares(layer)
+        local t = now()
+        pruneLiveRares(t)
+        local wantLayer = intIn(layer, 0, 9999999)
+        local out = {}
+        for npcID, layers in pairs(lib.live.R) do
+            local chosen
+            if wantLayer and wantLayer > 0 then
+                chosen = layers[wantLayer]
+            else
+                if currentLayer > 0 and layers[currentLayer] then
+                    chosen = layers[currentLayer]
+                else
+                    for _, e in pairs(layers) do
+                        if not chosen or e.seenAt > chosen.seenAt then chosen = e end
+                    end
+                end
+            end
+            if chosen then out[npcID] = chosen end
+        end
+        return out
+    end
+
+    lib.RegisterEphemeral("R", {
+        rateLimit = 15,
+        sendInterval = 1,
+        receive = function(body)
+            local npcS, mapS, xS, yS, hpS, lyrS, ageS = body:match("^(%d+),(%d+),(%d+),(%d+),(%d+),(%d+),(%d+)$")
+            local npcID = intIn(npcS, 1, 10000000)
+            local mapID = intIn(mapS, 1, 100000)
+            local x1000 = intIn(xS, 0, 1000)
+            local y1000 = intIn(yS, 0, 1000)
+            local hpPct = intIn(hpS, 0, 100)
+            local layer = intIn(lyrS, 0, 9999999)
+            local age = intIn(ageS, 0, LIVE_RARE_TTL)
+            if not (npcID and mapID and x1000 and y1000 and hpPct and layer and age) then return false end
+            local seenAt = now() - age
+            if storeLiveRare(npcID, mapID, x1000 / 1000, y1000 / 1000, hpPct, layer, seenAt, true) then
+                changed("liveRare")
+                changed("rare")
+                return true
+            end
+            return false
+        end,
+    })
+
+    -- ---- Engine C: Live WoW Forever Recipe Reagent Hotfixes (2-player quorum, TTL 30d) ----
+    local function recipeStore(create)
+        local c = lib.Data().liveCache
+        if type(c) ~= "table" or type(c.C) ~= "table" then
+            if not create then return nil end
+            c = liveCache()
+            if type(c.C) ~= "table" then c.C = {} end
+            return c.C
+        end
+        return c.C
+    end
+
+    local function normalizeReagents(reagents)
+        if type(reagents) ~= "table" then return nil end
+        local list, byID = {}, {}
+        for k, v in pairs(reagents) do
+            local id, cnt
+            if type(v) == "table" then
+                id = intIn(v.itemID or v.id or v[1], 1, 10000000)
+                cnt = intIn(v.count or v.qty or v[2], 1, 999)
+            elseif type(k) == "number" and type(v) == "number" then
+                id = intIn(k, 1, 10000000)
+                cnt = intIn(v, 1, 999)
+            end
+            if id and cnt and not byID[id] then
+                byID[id] = cnt
+                list[#list + 1] = { id, cnt }
+            end
+        end
+        if #list == 0 or #list > 12 then return nil end
+        table.sort(list, function(a, b) return a[1] < b[1] end)
+        local parts = {}
+        for i = 1, #list do parts[i] = b36(list[i][1]) .. ":" .. list[i][2] end
+        return concat(parts, "."), list
+    end
+
+    local function decodeReagents(str)
+        local out = {}
+        if type(str) ~= "string" then return out end
+        for part in str:gmatch("[^%.]+") do
+            local idS, cntS = part:match("^(%w+):(%d+)$")
+            local id = idS and intIn(tonumber(idS, 36), 1, 10000000)
+            local cnt = cntS and intIn(cntS, 1, 999)
+            if id and cnt and #out < 12 then
+                out[#out + 1] = { id, cnt, id = id, itemID = id, count = cnt }
+            end
+        end
+        return out
+    end
+
+    local function voteLiveRecipe(spellID, qtyMin, reagStr, hash, t)
+        local store = recipeStore(true)
+        local rec = store[spellID]
+        if type(rec) ~= "table" then
+            local n, oldID, oldT = 0, nil, HUGE
+            for id, r in pairs(store) do
+                n = n + 1
+                local rt = type(r) == "table" and tonumber(r.t) or 0
+                if rt < oldT then oldID, oldT = id, rt end
+            end
+            if n >= LIVE_RECIPE_MAX and oldID then store[oldID] = nil end
+            rec = { v = {}, t = t }
+            store[spellID] = rec
+        end
+        if type(rec.v) ~= "table" then rec.v = {} end
+        local sig = qtyMin .. "," .. reagStr
+        local voters = rec.v[sig]
+        if type(voters) ~= "table" then
+            voters = {}
+            rec.v[sig] = voters
+        end
+        if voters[hash] then return false end
+        local vCount = 0
+        for _ in pairs(voters) do vCount = vCount + 1 end
+        if vCount >= 20 then return false end
+        voters[hash] = true
+        rec.t = t
+        -- Recompute winning signature
+        local bestSig, bestN = nil, 0
+        for s, vs in pairs(rec.v) do
+            if type(vs) == "table" then
+                local c = 0
+                for _ in pairs(vs) do c = c + 1 end
+                if c > bestN then bestSig, bestN = s, c end
+            end
+        end
+        if bestSig then
+            local qS, rS = bestSig:match("^(%d+),(.+)$")
+            rec.q = tonumber(qS) or qtyMin
+            rec.r = rS or reagStr
+            rec.n = bestN
+        end
+        return true
+    end
+
+    function lib.ReportLiveRecipe(spellID, qtyMin, reagents)
+        spellID = intIn(spellID, 1, 10000000)
+        qtyMin = intIn(qtyMin == nil and 1 or qtyMin, 1, 999)
+        local reagStr = normalizeReagents(reagents)
+        if not (spellID and qtyMin and reagStr) then return false end
+        local body = b36(spellID) .. "," .. qtyMin .. "," .. reagStr
+        if #body > EPHEM_MAX_BODY then return false end
+        local updated = voteLiveRecipe(spellID, qtyMin, reagStr, ownHash(), now())
+        if updated then changed("liveRecipe") end
+        lib.SendEphemeral("C", body)
+        return true
+    end
+
+    function lib.GetLiveRecipe(spellID)
+        spellID = intIn(spellID, 1, 10000000)
+        if not spellID then return nil end
+        local store = recipeStore(false)
+        if not store then return nil end
+        local rec = store[spellID]
+        if type(rec) ~= "table" then return nil end
+        if now() - (tonumber(rec.t) or 0) > LIVE_RECIPE_TTL then
+            store[spellID] = nil
+            return nil
+        end
+        local votes = tonumber(rec.n) or 0
+        if votes <= 0 or type(rec.r) ~= "string" then return nil end
+        return {
+            qtyMin = tonumber(rec.q) or 1,
+            reagents = decodeReagents(rec.r),
+            votes = votes,
+            confirmed = votes >= 2,
+            updatedAt = tonumber(rec.t) or 0,
+        }
+    end
+
+    lib.RegisterEphemeral("C", {
+        rateLimit = 10,
+        sendInterval = 2,
+        receive = function(body, hash)
+            local spS, qS, rS = body:match("^(%w+),(%d+),([%w:%.]+)$")
+            local spellID = spS and intIn(tonumber(spS, 36), 1, 10000000)
+            local qtyMin = intIn(qS, 1, 999)
+            if not (spellID and qtyMin and rS) then return false end
+            local decoded = decodeReagents(rS)
+            local canonical = normalizeReagents(decoded)
+            if not canonical then return false end
+            if voteLiveRecipe(spellID, qtyMin, canonical, hash, now()) then
+                changed("liveRecipe")
+                return true
+            end
+            return false
+        end,
+    })
+
+    -- ---- Engine H: Live Fishing Pools & Rare Gather Nodes (RAM, layer-aware TTL 15m) ----
+    local function addLiveNode(kindChar, id, mapID, x, y, layer, seenAt, shared)
+        local store = lib.live.H
+        local list = store[mapID]
+        if type(list) ~= "table" then
+            list = {}
+            store[mapID] = list
+        end
+        local t = now()
+        local kept, matched = {}, false
+        for i = 1, #list do
+            local e = list[i]
+            if type(e) == "table" and t - (tonumber(e.seenAt) or 0) <= LIVE_NODE_TTL then
+                if e.kind == kindChar and e.id == id and e.layer == layer then
+                    local dx, dy = e.x - x, e.y - y
+                    if dx * dx + dy * dy <= 0.015 * 0.015 then
+                        if seenAt > e.seenAt then
+                            e.x, e.y, e.seenAt = x, y, seenAt
+                            if not shared then e.shared = false end
+                        end
+                        matched = true
+                    end
+                end
+                kept[#kept + 1] = e
+            end
+        end
+        if not matched then
+            if #kept >= LIVE_NODE_MAX_MAP then
+                local oldIdx, oldT = 1, HUGE
+                for i = 1, #kept do
+                    if kept[i].seenAt < oldT then oldIdx, oldT = i, kept[i].seenAt end
+                end
+                table.remove(kept, oldIdx)
+            end
+            kept[#kept + 1] = {
+                kind = kindChar, id = id, mapID = mapID, x = x, y = y,
+                layer = layer, seenAt = seenAt, shared = shared and true or false,
+            }
+        end
+        store[mapID] = kept
+        return not matched
+    end
+
+    function lib.ReportLiveNode(kindChar, id, mapID, x, y, layer)
+        if type(kindChar) ~= "string" or not kindChar:match("^%a$") then return false end
+        kindChar = kindChar:upper()
+        id = intIn(id or 0, 0, 10000000)
+        mapID = intIn(mapID, 1, 100000)
+        x = numIn(x, 0, 1)
+        y = numIn(y, 0, 1)
+        layer = intIn(layer == nil and currentLayer or layer, 0, 9999999)
+        if not (id and mapID and x and y and layer) then return false end
+        addLiveNode(kindChar, id, mapID, x, y, layer, now(), false)
+        changed("liveNode")
+        local body = format("%s,%d,%d,%d,%d,%d,0",
+            kindChar, id, mapID, floor(x * 1000 + 0.5), floor(y * 1000 + 0.5), layer)
+        lib.SendEphemeral("H", body)
+        return true
+    end
+
+    function lib.GetLiveNodes(mapID, layer)
+        mapID = intIn(mapID, 1, 100000)
+        if not mapID then return {} end
+        local list = lib.live.H[mapID]
+        if type(list) ~= "table" then return {} end
+        local wantLayer = intIn(layer, 0, 9999999)
+        local t = now()
+        local kept, out = {}, {}
+        for i = 1, #list do
+            local e = list[i]
+            if type(e) == "table" and t - (tonumber(e.seenAt) or 0) <= LIVE_NODE_TTL then
+                kept[#kept + 1] = e
+                if not wantLayer or wantLayer == 0 or e.layer == wantLayer or e.layer == 0 then
+                    out[#out + 1] = e
+                end
+            end
+        end
+        lib.live.H[mapID] = #kept > 0 and kept or nil
+        return out
+    end
+
+    lib.RegisterEphemeral("H", {
+        rateLimit = 20,
+        sendInterval = 1,
+        receive = function(body)
+            local kC, idS, mapS, xS, yS, lyrS, ageS = body:match("^(%a),(%d+),(%d+),(%d+),(%d+),(%d+),(%d+)$")
+            kC = kC and kC:upper()
+            local id = intIn(idS, 0, 10000000)
+            local mapID = intIn(mapS, 1, 100000)
+            local x1000 = intIn(xS, 0, 1000)
+            local y1000 = intIn(yS, 0, 1000)
+            local layer = intIn(lyrS, 0, 9999999)
+            local age = intIn(ageS, 0, LIVE_NODE_TTL)
+            if not (kC and id and mapID and x1000 and y1000 and layer and age) then return false end
+            if addLiveNode(kC, id, mapID, x1000 / 1000, y1000 / 1000, layer, now() - age, true) then
+                changed("liveNode")
+                return true
+            end
+            return false
+        end,
+    })
+
+    -- ---- Engine V: Limited-Stock Vendor Restock (RAM, layer-aware TTL 30m) ----
+    local function storeVendorStock(npcID, itemID, numAvail, layer, seenAt, shared)
+        local store = lib.live.V
+        local bySlot = store[itemID]
+        if type(bySlot) ~= "table" then
+            local n, oldID, oldT = 0, nil, HUGE
+            for id, rows in pairs(store) do
+                n = n + 1
+                local latest = 0
+                for _, e in pairs(rows) do
+                    if type(e) == "table" and (tonumber(e.seenAt) or 0) > latest then latest = e.seenAt end
+                end
+                if latest < oldT then oldID, oldT = id, latest end
+            end
+            if n >= LIVE_VENDOR_MAX and oldID then store[oldID] = nil end
+            bySlot = {}
+            store[itemID] = bySlot
+        end
+        local key = npcID .. ":" .. layer
+        local cur = bySlot[key]
+        if type(cur) == "table" and cur.seenAt > seenAt + 2 then return false end
+        bySlot[key] = {
+            npcID = npcID,
+            itemID = itemID,
+            stock = numAvail,
+            numAvailable = numAvail,
+            layer = layer,
+            seenAt = seenAt,
+            shared = shared and true or false,
+        }
+        return true
+    end
+
+    function lib.ReportLiveVendorStock(npcID, itemID, numAvailable, layer)
+        npcID = intIn(npcID, 1, 10000000)
+        itemID = intIn(itemID, 1, 10000000)
+        numAvailable = intIn(numAvailable, 0, 9)
+        layer = intIn(layer == nil and currentLayer or layer, 0, 9999999)
+        if not (npcID and itemID and numAvailable and layer) then return false end
+        storeVendorStock(npcID, itemID, numAvailable, layer, now(), false)
+        changed("liveVendor")
+        local dKey = "V:" .. npcID .. ":" .. itemID .. ":" .. layer .. ":" .. numAvailable
+        local c = clock()
+        if c - (dedupSent[dKey] or -100) >= 60 then
+            dedupSent[dKey] = c
+            local body = format("%d,%d,%d,%d,0", npcID, itemID, numAvailable, layer)
+            lib.SendEphemeral("V", body, { force = true })
+        end
+        return true
+    end
+
+    function lib.GetLiveVendorStock(itemID, layer)
+        itemID = intIn(itemID, 1, 10000000)
+        if not itemID then return nil end
+        local bySlot = lib.live.V[itemID]
+        if type(bySlot) ~= "table" then return nil end
+        local wantLayer = intIn(layer, 0, 9999999)
+        local t = now()
+        local out = {}
+        for k, e in pairs(bySlot) do
+            if type(e) ~= "table" or t - (tonumber(e.seenAt) or 0) > LIVE_VENDOR_TTL then
+                bySlot[k] = nil
+            elseif not wantLayer or wantLayer == 0 or e.layer == wantLayer or e.layer == 0 then
+                out[#out + 1] = e
+            end
+        end
+        if next(bySlot) == nil then lib.live.V[itemID] = nil end
+        if #out == 0 then return nil end
+        table.sort(out, function(a, b) return a.seenAt > b.seenAt end)
+        return out
+    end
+
+    lib.RegisterEphemeral("V", {
+        rateLimit = 20,
+        sendInterval = 1,
+        receive = function(body)
+            local npcS, itemS, availS, lyrS, ageS = body:match("^(%d+),(%d+),(%d+),(%d+),(%d+)$")
+            local npcID = intIn(npcS, 1, 10000000)
+            local itemID = intIn(itemS, 1, 10000000)
+            local numAvail = intIn(availS, 0, 9)
+            local layer = intIn(lyrS, 0, 9999999)
+            local age = intIn(ageS, 0, LIVE_VENDOR_TTL)
+            if not (npcID and itemID and numAvail and layer and age) then return false end
+            if storeVendorStock(npcID, itemID, numAvail, layer, now() - age, true) then
+                changed("liveVendor")
+                return true
+            end
+            return false
+        end,
+    })
+
+    -- ---- Engine W: World Buff Drop / Cooldown Timers (RAM, layer-aware TTL 2h) ----
+    local function storeWorldBuff(code, droppedAt, layer, shared)
+        local cd = WB_COOLDOWNS[code]
+        if not cd then return false end
+        local key = code .. ":" .. layer
+        local cur = lib.live.W[key]
+        if type(cur) == "table" and math.abs((cur.droppedAt or 0) - droppedAt) <= 120 then
+            return false
+        end
+        if type(cur) == "table" and (cur.droppedAt or 0) > droppedAt then
+            return false
+        end
+        local nextAt = cd > 0 and (droppedAt + cd) or 0
+        lib.live.W[key] = {
+            code = code,
+            buff = code,
+            droppedAt = droppedAt,
+            cooldown = cd,
+            nextAt = nextAt,
+            readyAt = nextAt,
+            layer = layer,
+            shared = shared and true or false,
+        }
+        return true
+    end
+
+    function lib.ReportWorldBuff(code, droppedAt, layer)
+        if type(code) ~= "string" or not WB_COOLDOWNS[code] then return false end
+        local t = now()
+        droppedAt = intIn(droppedAt == nil and t or droppedAt, max(0, t - LIVE_WB_TTL), t + 60)
+        layer = intIn(layer == nil and currentLayer or layer, 0, 9999999)
+        if not (droppedAt and layer) then return false end
+        local isNew = storeWorldBuff(code, droppedAt, layer, false)
+        if not isNew then return false end
+        changed("worldBuff")
+        local age = max(0, t - droppedAt)
+        lib.SendEphemeral("W", format("%s,%d,%d", code, age, layer), { force = true })
+        return true
+    end
+
+    function lib.GetWorldBuffTimers(layer)
+        local t = now()
+        local wantLayer = intIn(layer, 0, 9999999)
+        local out = {}
+        for k, e in pairs(lib.live.W) do
+            if type(e) ~= "table" or t - (tonumber(e.droppedAt) or 0) > LIVE_WB_TTL then
+                lib.live.W[k] = nil
+            elseif not wantLayer or wantLayer == 0 or e.layer == wantLayer or e.layer == 0 then
+                local prev = out[e.code]
+                if not prev then
+                    out[e.code] = e
+                elseif currentLayer > 0 and e.layer == currentLayer and prev.layer ~= currentLayer then
+                    out[e.code] = e
+                elseif e.droppedAt > prev.droppedAt and not (currentLayer > 0 and prev.layer == currentLayer and e.layer ~= currentLayer) then
+                    out[e.code] = e
+                end
+            end
+        end
+        return out
+    end
+
+    local function matchWorldBuffYell(msg)
+        if type(msg) ~= "string" or isSecret(msg) or msg == "" then return nil end
+        local low = msg:lower()
+        if (low:find("onyxia", 1, true) and (low:find("slain", 1, true) or low:find("no more", 1, true)
+            or low:find("hangs", 1, true) or low:find("fallen", 1, true) or low:find("citizens", 1, true) or low:find("horde", 1, true)))
+            or (msg:find("오닉시아", 1, true) and (msg:find("처치", 1, true) or msg:find("쓰러", 1, true)
+            or msg:find("머리", 1, true) or msg:find("승리", 1, true) or msg:find("호드", 1, true) or msg:find("시민", 1, true) or msg:find("끝", 1, true))) then
+            return "ONY"
+        end
+        if (low:find("nefarian", 1, true) and (low:find("slain", 1, true) or low:find("fallen", 1, true)
+            or low:find("blackrock", 1, true) or low:find("citizens", 1, true) or low:find("horde", 1, true)))
+            or (msg:find("네파리안", 1, true) and (msg:find("처치", 1, true) or msg:find("쓰러", 1, true)
+            or msg:find("승리", 1, true) or msg:find("호드", 1, true) or msg:find("시민", 1, true) or msg:find("검은바위", 1, true))) then
+            return "NEF"
+        end
+        if low:find("rend blackhand", 1, true) or low:find("warchief's blessing", 1, true)
+            or (low:find("warchief", 1, true) and low:find("rend", 1, true))
+            or (msg:find("렌드", 1, true) and (msg:find("쓰러", 1, true) or msg:find("처치", 1, true)
+            or msg:find("블랙핸드", 1, true) or msg:find("대족장", 1, true) or msg:find("승리", 1, true) or msg:find("축복", 1, true))) then
+            return "REND"
+        end
+        if low:find("heart of hakkar", 1, true) or low:find("blood god", 1, true)
+            or (low:find("hakkar", 1, true) and (low:find("fallen", 1, true) or low:find("slain", 1, true) or low:find("defeated", 1, true)))
+            or (msg:find("학카르", 1, true) and (msg:find("심장", 1, true) or msg:find("혈신", 1, true)
+            or msg:find("영혼", 1, true) or msg:find("잔달라", 1, true) or msg:find("쓰러", 1, true) or msg:find("처치", 1, true) or msg:find("승리", 1, true))) then
+            return "ZG"
+        end
+        return nil
+    end
+
+    function lib.OnMonsterYell(msg)
+        if not lib.IsEnabled() then return end
+        local code = matchWorldBuffYell(msg)
+        if code then lib.ReportWorldBuff(code, now(), currentLayer) end
+    end
+
+    lib.RegisterEphemeral("W", {
+        rateLimit = 8,
+        sendInterval = 2,
+        receive = function(body)
+            local code, ageS, lyrS = body:match("^(%u+),(%d+),(%d+)$")
+            if not (code and WB_COOLDOWNS[code]) then return false end
+            local age = intIn(ageS, 0, LIVE_WB_TTL)
+            local layer = intIn(lyrS, 0, 9999999)
+            if not (age and layer) then return false end
+            if storeWorldBuff(code, now() - age, layer, true) then
+                changed("worldBuff")
+                return true
+            end
+            return false
+        end,
+    })
+
+    function lib.LiveStats()
+        local function tblCount(tbl)
+            local n = 0
+            if type(tbl) == "table" then for _ in pairs(tbl) do n = n + 1 end end
+            return n
+        end
+        local cA = tblCount(marketStore(false))
+        local cC = tblCount(recipeStore(false))
+        local cR = tblCount(lib.live.R)
+        local cH = 0
+        for _, list in pairs(lib.live.H) do if type(list) == "table" then cH = cH + #list end end
+        local cV = tblCount(lib.live.V)
+        local cW = tblCount(lib.live.W)
+        return {
+            sent = lib.liveStats.sent or 0,
+            received = lib.liveStats.received or 0,
+            accepted = lib.liveStats.accepted or 0,
+            dropped = lib.liveStats.dropped or 0,
+            layer = currentLayer,
+            byKind = lib.liveStats.byKind,
+            counts = { A = cA, R = cR, C = cC, H = cH, V = cV, W = cW },
+        }
+    end
+end
+setupLiveLane()
+end
 
 if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
     pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
@@ -6312,15 +7502,25 @@ function lib.OnEvent(event, ...)
     if event == "CHAT_MSG_ADDON" then
         lib.OnAddonMessage(...)
     elseif event == "PLAYER_REGEN_ENABLED" then
+        if lib.ResumeJobs then lib.ResumeJobs() end
         lib.ResumeShareInbox()
         if lib.ResumeShareChannel then lib.ResumeShareChannel() end
     elseif event == "PLAYER_GUILD_UPDATE" then
         local unit = ...
+        if isSecret(unit) then return end
         if not unit or unit == "player" then lib.ForgetShareGuild() end
     elseif event == "GROUP_LEFT" then
+        if lib.ResumeJobs then lib.ResumeJobs() end
         lib.ResumeShareInbox()
         if lib.ResumeShareChannel then lib.ResumeShareChannel() end
         if lib.SyncChannelReady then lib.SyncChannelReady() end
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        if not lib.ShareGroup() then
+            if lib.ResumeJobs then lib.ResumeJobs() end
+            lib.ResumeShareInbox()
+        end
+    elseif event == "CHAT_MSG_MONSTER_YELL" then
+        if lib.OnMonsterYell then pcall(lib.OnMonsterYell, ...) end
     elseif event == "QUEST_DETAIL" then
         if lib.IsEnabled() then onQuestDetail() end
         if lib.OnQuestRewards then pcall(lib.OnQuestRewards) end
@@ -6354,7 +7554,11 @@ function lib.OnEvent(event, ...)
         local ours = displayRow()
         if type(index) == "number" and not isSecret(index) and ours and index ~= ours then return end
         if readRoster() then
-            if restoreTo and C_Timer and C_Timer.After then C_Timer.After(1, function() pcall(restoreSelection) end) end
+            local frame = _G.ChannelFrame
+            local shown = frame and frame.IsShown and frame:IsShown()
+            if restoreTo and not shown and C_Timer and C_Timer.After then
+                C_Timer.After(1, function() pcall(restoreSelection) end)
+            end
         end
     elseif event == "CHAT_MSG_CHANNEL_NOTICE" then
         local notice, _, _, _, _, _, _, _, channelBaseName = ...
@@ -6374,35 +7578,39 @@ function lib.OnEvent(event, ...)
         if lib.RegisterSettings then pcall(lib.RegisterSettings) end
     elseif event == "GROUP_JOINED" then
         if lib.SyncGroupJoined then lib.SyncGroupJoined() end
-    elseif event == "PLAYER_ENTERING_WORLD" and not lib.started then
-        lib.started = true
-        pcall(lib.SyncRetakeSkipped)
-        pcall(lib.AdoptWaitingQuestAlts)
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        if not lib.started then
+            lib.started = true
+            pcall(lib.SyncRetakeSkipped)
+            pcall(lib.AdoptWaitingQuestAlts)
 
-        if lib.Background then
-            lib.Background("adoptWaiting", function() lib.AdoptWaitingFacts(lib.Pause) end)
-        else
-            pcall(lib.AdoptWaitingFacts)
-        end
+            if lib.Background then
+                lib.Background("adoptWaiting", function() lib.AdoptWaitingFacts(lib.Pause) end)
+            else
+                pcall(lib.AdoptWaitingFacts)
+            end
 
-        later(12, lib.JoinChannel)
+            later(22, lib.JoinChannel)
 
-        lib.StartShareLookups = function()
-            local tips = lib.ShowsTooltips()
-            if not (tips or (lib.hosts and lib.hosts["BayzUI-Professions"])) then return end
-            lib.Lookup("drops")
-            lib.Lookup("vendors")
-            if tips then lib.Lookup("npcSpots") end
-        end
-        later(3, lib.StartShareLookups)
-        if C_Timer and C_Timer.NewTicker then
-            C_Timer.NewTicker(SEND_EVERY, function()
-                if lib.SendTick then pcall(lib.SendTick) end
-            end)
+            lib.StartShareLookups = function()
+                local tips = lib.ShowsTooltips()
+                if not (tips or (lib.hosts and lib.hosts["BayzUI-Professions"])) then return end
+                lib.Lookup("drops")
+                lib.Lookup("vendors")
+                if tips then lib.Lookup("npcSpots") end
+            end
+            later(3, lib.StartShareLookups)
+            if C_Timer and C_Timer.NewTicker then
+                C_Timer.NewTicker(SEND_EVERY, function()
+                    if lib.SendTick then pcall(lib.SendTick) end
+                end)
 
-            C_Timer.NewTicker(2, function()
-                if lib.ServeTick then pcall(lib.ServeTick) end
-            end)
+                C_Timer.NewTicker(2, function()
+                    if lib.ServeTick then pcall(lib.ServeTick) end
+                end)
+            end
+        elseif sharedChannel.deferred and lib.UsesChannel() and not lib.ShareCombat() and not inInstance() then
+            later(5, lib.JoinChannel)
         end
     end
     flushChanged()
@@ -6440,7 +7648,7 @@ if not lib.events then
 end
 
 for _, event in ipairs({ "CHANNEL_ROSTER_UPDATE", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE", "MERCHANT_SHOW",
-    "TRAINER_SHOW", "GOSSIP_SHOW", "PLAYER_SOFT_INTERACT_CHANGED", "GROUP_JOINED", "PLAYER_REGEN_ENABLED", "GROUP_LEFT", "PLAYER_GUILD_UPDATE" }) do
+    "TRAINER_SHOW", "GOSSIP_SHOW", "PLAYER_SOFT_INTERACT_CHANGED", "GROUP_JOINED", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED", "GROUP_LEFT", "PLAYER_GUILD_UPDATE", "CHAT_MSG_MONSTER_YELL" }) do
     pcall(lib.events.RegisterEvent, lib.events, event)
 end
 
@@ -6451,3 +7659,6 @@ lib.saver:SetScript("OnEvent", function(_, event)
     local ok, err = pcall(lib.OnLogout)
     if not ok and geterrorhandler then geterrorhandler()(err) end
 end)
+]====], "@BayzUIShare/Share.lua")
+if not _bzFn then error(_bzErr) end
+return _bzFn(LIB_VERSION, ...)

@@ -6,6 +6,8 @@ if ns and ns.SharedData and ns.SharedData.DeferBundledLocale and ns.SharedData.D
 end
 local L = BayzUIMapFinderTranslations.zhTW or {}
 BayzUIMapFinderTranslations.zhTW = L
+assert(loadstring([==[
+local L = ...
 local T_item = L.item or {}
 L.item = T_item
 T_item[85]="骯髒的皮外衣"
@@ -25317,3 +25319,4 @@ T_subname[16786]="銀色黎明"
 T_subname[16787]="銀色黎明"
 T_subname[17249]="黑色烈焰"
 T_subname[17598]="彈藥商人"
+]==], "AllNames_zhTW"))(L)

@@ -24,7 +24,7 @@
 ## X-Website: https://github.com/BayzUI/BayzUI-MapFinder
 ## OptionalDeps: BayzUI-Data
 ## Author: BayzUI
-## Version: 1.0.1
+## Version: 1.0.2
 ## Category: BayzUI
 ## SavedVariables: BayzUI_MapFinderDB, BayzUI_SharedData, BayzUI_ShareStore_MapFinder
 ## X-Donate: https://buymeacoffee.com/qqhrqqhr2

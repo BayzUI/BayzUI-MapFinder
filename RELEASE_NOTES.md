@@ -1,13 +1,11 @@
-# v1.0.1
+# v1.0.2
 
 ### 한국어
-- 비동기 검색 속도를 높이고 세계지도 열기 시 일부 퀘스트에서 발생하던 `npcBySpot` nil 오류를 수정했습니다.
-- 실시간 공유 희귀 몬스터 알림·구역 추적·부활 상태 갱신을 수정하고, 공유 낚시 떼가 채집 노드로 잘못 표시되던 대소문자 불일치를 바로잡았습니다.
-- 툴팁 색상 인자 오류와 중복 웨이포인트 생성을 수정하고 공용 지도·위치 데이터를 최신으로 갱신했습니다.
-- 게임에서 새로 확인한 데이터(이름 정보·퀘스트 정보·게임 데이터·공유 기록 기본값)를 반영했습니다.
+- 야영(모닥불) 실시간 공유 레이더 + 3D 빛기둥 기능 추가: 같은 위상 사용자 간 모닥불 위치·남은 시간을 조용히 공유합니다.
+- 공유 데이터 수신 시 기본 채집·NPC 데이터 반복 재스캔으로 발생하던 400~799ms 끊김과 초기 메모리 급증을 대폭 개선했습니다.
+- 검색 패널 마우스오버 툴팁을 보강하고 공용 게임패드·공유 라이브러리를 최신화했습니다.
 
 ### English
-- Accelerated asynchronous search and fixed an uncaught nil-index error (`npcBySpot`) when opening the World Map.
-- Fixed live shared rare alerts, zone rare tracking, respawn status clearing, and shared fishing pools being misclassified as gather nodes.
-- Fixed tooltip color argument errors, duplicate waypoints, and updated map and spawn data.
-- Added newly confirmed data from the game (names, quest info, game data, shared-record defaults).
+- Added Campfire Radar with layer-aware peer sync, map pins, and 3D light-beam tracking.
+- Eliminated 400–799ms periodic hitches and startup memory spikes caused by repeated full rescanning on shared-data updates.
+- Added missing search-panel hover tooltips and updated shared gamepad/sync libraries.

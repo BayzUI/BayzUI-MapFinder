@@ -484,6 +484,10 @@ function ns.EnsureLocations()
     flushingLocations = false
 end
 
+function ns.IsLocationsReady()
+    return locationsReady and pendingPageIdx > #pendingPages
+end
+
 function ns.AddLocations(first)
     local data = _G.BayzUIMapFinderData
     for i = first, #data do
@@ -920,7 +924,7 @@ if type(CreateFrame) == "function" then
                         parseLocationsPage(raw)
                         processed = processed + 1
                         if t0 then
-                            if (debugprofilestop() - t0) >= 4 then break end
+                            if (debugprofilestop() - t0) >= 2 then break end
                         elseif processed >= 2 then
                             break
                         end

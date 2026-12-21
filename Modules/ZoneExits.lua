@@ -448,7 +448,8 @@ syncTickers()
 local s = share()
 if s and type(s.RegisterKind) == "function" then
     s.RegisterKind(KIND, {
-        own = function()
+        budgetOwn = true,
+        own = function(pause)
             local out = {}
             for key, row in pairs(store() or {}) do
                 local from, to
@@ -464,6 +465,7 @@ if s and type(s.RegisterKind) == "function" then
                         end
                     end
                 end
+                if pause then pause() end
             end
             return out
         end,

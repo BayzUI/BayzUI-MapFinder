@@ -1099,24 +1099,25 @@ function RareAlertNotifier.checkUnitHealth(unit)
     if type(unit) ~= "string" then return false end
     if unit ~= "target" and unit ~= "mouseover" and not unit:find("^nameplate") then return false end
     if not UnitExists or not UnitExists(unit) or (UnitIsPlayer and UnitIsPlayer(unit)) then return false end
-    local npcId = RareAlertNotifier.extractCreatureId(unit)
-    if not npcId then return false end
-    local entity = (rareEntityById or RareAlertNotifier.buildRareEntityIndex())[npcId]
-    if not observedRares[npcId] and not entity
-        and not (UnitClassification and RARE_CLASSIFICATIONS[UnitClassification(unit) or ""]) then
-        return false
-    end
+    local hp = unitHpPct(unit)
+    if hp > 0 then return false end
     if IsInInstance then
         local inInst, instType = IsInInstance()
         if inInst and instType ~= "none" then return false end
     end
-    observeLayerFromUnit(unit)
-    local hp = unitHpPct(unit)
-    if hp <= 0 then
-        local mapID, px, py = RareAlertNotifier.resolvePlayerLocation()
-        return reportLiveRare(npcId, mapID, px, py, 0)
+    local npcId = RareAlertNotifier.extractCreatureId(unit)
+    if not npcId then return false end
+    local isClassRare = UnitClassification and RARE_CLASSIFICATIONS[UnitClassification(unit) or ""] or false
+    local entity = rareEntityById and rareEntityById[npcId] or nil
+    if not entity and not rareEntityById and (not ns.IsLocationsReady or ns.IsLocationsReady()) then
+        entity = RareAlertNotifier.buildRareEntityIndex()[npcId]
     end
-    return false
+    if not observedRares[npcId] and not entity and not isClassRare then
+        return false
+    end
+    observeLayerFromUnit(unit)
+    local mapID, px, py = RareAlertNotifier.resolvePlayerLocation()
+    return reportLiveRare(npcId, mapID, px, py, 0)
 end
 
 function RareAlertNotifier.inspectUnit(unit)
@@ -1130,8 +1131,12 @@ function RareAlertNotifier.inspectUnit(unit)
     observeLayerFromUnit(unit)
     local npcId = RareAlertNotifier.extractCreatureId(unit)
     if not npcId then return end
-    local entity = (rareEntityById or RareAlertNotifier.buildRareEntityIndex())[npcId]
-    if not entity and not RARE_CLASSIFICATIONS[UnitClassification(unit) or ""] then return end
+    local isClassRare = RARE_CLASSIFICATIONS[UnitClassification(unit) or ""] or false
+    local entity = rareEntityById and rareEntityById[npcId] or nil
+    if not entity and not rareEntityById and (not ns.IsLocationsReady or ns.IsLocationsReady()) then
+        entity = RareAlertNotifier.buildRareEntityIndex()[npcId]
+    end
+    if not entity and not isClassRare then return end
 
     local mapID, px, py, mapName = RareAlertNotifier.resolvePlayerLocation()
     if (UnitIsDead and UnitIsDead(unit)) or (UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit)) then

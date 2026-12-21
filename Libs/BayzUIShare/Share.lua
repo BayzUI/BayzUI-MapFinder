@@ -1,5 +1,5 @@
 local ADDON_NAME, ns = ...
-local LIB_VERSION = 38
+local LIB_VERSION = 39
 
 local _bzExisting = rawget(_G, "BayzUI_Share")
 if type(_bzExisting) == "table" then
@@ -110,8 +110,8 @@ local TEXTS = {
         helpUser = "/bzshare (settings) | on | off | channel on | channel off | tooltip on | tooltip off | map on | map off | map shared on | map shared off | arrow on | arrow off | map arrow on | map arrow off",
         setShare = "Share records with other BayzUI players",
         setShareTip = "Swaps what you saw in the game (vendors, drops, quest NPCs, rare monsters, gathering spots) with other BayzUI players. Off: nothing is sent or received.",
-        setChannel = "Use bayzdata26 in slot 8+",
-        setChannelTip = "Use bayzdata26 in slot 8 or higher alongside the guild. Groups exchange presence only. Sync pauses during combat.",
+        setChannel = "Use bayzdata26 shared channel",
+        setChannelTip = "Use the bayzdata26 channel alongside the guild. Groups exchange presence only. Sync pauses during combat.",
         setTips = "Show BayzUI info on tooltips",
         setTipsTip = "Off: hides every line the BayzUI addons add to the game's tooltips (items, monsters, spells...) and their BayzUI - ... labels. The settings of each addon stay as they are.",
         settingsWhere = "Settings: Game Menu > Options > AddOns > BayzUI - Data Sharing",
@@ -193,7 +193,7 @@ local TEXTS = {
         sumChannel = "channel %d (%s players), %d to whisper", sumNoChannel = "channel not used",
         sumChannelWait = "joining the channel", sumChannelFailed = "channel join failed",
         channelJoined = "Shared channel: %d. %s",
-        channelSlotBusy = "Slots 8+ are in use. Waiting for one to be free.",
+        channelSlotBusy = "All chat channel slots are full. Waiting for one to be free.",
         channelCombat = "Channel join will resume after combat.",
         channelRetry = "Channel join pending. Retry with /bzshare channel retry.",
         channelJoinStatus = "Shared channel %s, attempt %d: %s", channelJoinNoReply = "join not confirmed",
@@ -238,8 +238,8 @@ local TEXTS = {
         helpUser = "/bzshare (설정 열기) | on | off | channel on | channel off | tooltip on | tooltip off | map on | map off | map shared on | map shared off | arrow on | arrow off | map arrow on | map arrow off  (/공유, /공유 툴팁 켜기·끄기, /공유 지도 켜기·끄기, /공유 지도 공유 켜기·끄기, /공유 화살표 켜기·끄기, /공유 지도 화살표 켜기·끄기)",
         setShare = "다른 BayzUI 사용자와 기록 공유",
         setShareTip = "게임하며 본 상인·드롭·퀘스트 NPC·희귀 몬스터·채집 위치를 다른 BayzUI 사용자와 주고받습니다. 끄면 보내지도 받지도 않습니다.",
-        setChannel = "8번 이상 bayzdata26 채널 사용",
-        setChannelTip = "길드 외에 8번 이상 bayzdata26을 사용합니다. 파티·공격대에서는 사용자만 확인하고 전투 중에는 확인도 멈춥니다.",
+        setChannel = "bayzdata26 공유 채널 사용",
+        setChannelTip = "길드 외에 bayzdata26 공유 채널을 사용합니다. 파티·공격대에서는 사용자만 확인하고 전투 중에는 확인도 멈춥니다.",
         setTips = "툴팁에 BayzUI 정보 표시",
         setTipsTip = "끄면 BayzUI 애드온들이 게임 툴팁(아이템·몬스터·주문 등)에 붙이는 줄과 BayzUI - … 이름표를 모두 숨깁니다. 각 애드온의 설정은 그대로입니다.",
         settingsWhere = "설정: 게임 메뉴 > 설정 > 애드온 > BayzUI - Data Sharing",
@@ -321,7 +321,7 @@ local TEXTS = {
         sumChannel = "채널 %d번 (%s명), 귓속말 대상 %d명", sumNoChannel = "채널 안 씀",
         sumChannelWait = "채널 들어가는 중", sumChannelFailed = "채널 참여 실패",
         channelJoined = "공유 채널: %d. %s",
-        channelSlotBusy = "8번 이상 자리를 다른 채널이 사용 중입니다. 자리가 비면 참여합니다.",
+        channelSlotBusy = "채팅 채널 자리가 모두 찼습니다. 자리가 비면 참여합니다.",
         channelCombat = "전투가 끝나면 공유 채널에 참여합니다.",
         channelRetry = "공유 채널 참여 대기 중입니다. /bzshare channel retry 로 재시도할 수 있습니다.",
         channelJoinStatus = "공유 채널 %s 참여 시도 %d회: %s", channelJoinNoReply = "참여 확인 응답 없음",
@@ -986,10 +986,11 @@ do
 end
 
 local pendingKinds = {}
+local receivingPeer = false
 local function changed(kind, indexed)
     activity.seq = activity.seq + 1
     pendingKinds[kind] = true
-    if lib.MarkSyncDirty then lib.MarkSyncDirty() end
+    if not receivingPeer and lib.MarkSyncDirty then lib.MarkSyncDirty() end
     if not indexed then lib.LookupsChanged(kind) end
 end
 
@@ -1434,7 +1435,7 @@ end
 end
 
 local PREFIX = "BayzUIQData"
-local sharedChannel = { name = "bayzdata26", slot = 8, padPrefix = "bayzdata", retired = {} }
+local sharedChannel = { name = "bayzdata26", slot = 1, padPrefix = "bayzdata", retired = {} }
 local MAX_MSG = 240
 local SEND_EVERY = 8
 local CONFIRM_GROUP, CONFIRM_PUBLIC = 1, 2
@@ -4311,9 +4312,18 @@ local function setupSync()
                     local otherLang = false
                     if kind == "D" or kind == "O" or (lib.kinds[kind] and lib.kinds[kind].localized) then
                         local l, rest = body:match("^(%a%a%u%u),(.+)$")
-                        if l == loc then receive(kind, rest, hash, needed, sender) else g.lang = g.lang + 1; otherLang = true end
+                        if l == loc then
+                            receivingPeer = true
+                            pcall(receive, kind, rest, hash, needed, sender)
+                            receivingPeer = false
+                        else
+                            g.lang = g.lang + 1
+                            otherLang = true
+                        end
                     else
-                        receive(kind, body, hash, needed, sender)
+                        receivingPeer = true
+                        pcall(receive, kind, body, hash, needed, sender)
+                        receivingPeer = false
                     end
                     if activity.seq > before then
                         g.new = g.new + 1
@@ -4829,17 +4839,16 @@ lib.IsDataChannelName = isOurChannel
 
 local TARGET_SLOT = sharedChannel.slot
 local MAX_SLOT = tonumber(MAX_WOW_CHAT_CHANNELS) or 20
-local MAX_PADS = TARGET_SLOT - 1
+local LEGACY_PADS = 9
 local channelTiming = { join = 1, leave = 4, retry = 20 }
 local MAX_ATTEMPTS = 3
 local placing, placeFailures = false, 0
-local knownReserved = {}
 
 local function removeFromChatWindows()
     local remove = (ChatFrameUtil and ChatFrameUtil.RemoveChannel) or _G.ChatFrame_RemoveChannel
     if type(remove) ~= "function" then return end
     local names = { sharedChannel.name }
-    for k = 1, MAX_PADS do names[#names + 1] = sharedChannel.padPrefix .. k end
+    for k = 1, LEGACY_PADS do names[#names + 1] = sharedChannel.padPrefix .. k end
     for _, oldName in ipairs(sharedChannel.retired) do names[#names + 1] = oldName end
     for i = 1, (NUM_CHAT_WINDOWS or 10) do
         local frame = _G["ChatFrame" .. i]
@@ -5064,13 +5073,6 @@ local function finishPlacing(rebuild)
     end
 end
 
-local function slotFree(index)
-    if index > MAX_SLOT or type(GetChannelName) ~= "function" then return false end
-    if knownReserved[index] then return false end
-    local ok, id = pcall(GetChannelName, index)
-    return ok and not isSecret(id) and (not id or id == 0)
-end
-
 local function slotFreeOrOurPad(index)
     if index > MAX_SLOT or type(GetChannelName) ~= "function" then return false end
     local ok, id, name = pcall(GetChannelName, index)
@@ -5090,28 +5092,21 @@ local function anyTargetSlotFree()
 end
 
 local function relocate()
-    local firstDelay = joinedNumber() and channelTiming.leave or channelTiming.join
-    leaveByName(sharedChannel.name)
-    local count = 0
     lib.stats.channelJoinAttempt, lib.stats.channelJoinNotice = 0, nil
 
     local function joinOurs()
         if not lib.UsesChannel() then finishPlacing() return end
         if joinedNumber() then finishPlacing() return end
         if not anyTargetSlotFree() then sharedChannel.occupied = true; finishPlacing(false) return end
-        for i = 1, TARGET_SLOT - 1 do
-            if slotFree(i) then finishPlacing() return end
-        end
         lib.stats.channelJoinAttempt = lib.stats.channelJoinAttempt + 1
         local name = sharedChannel.name
         joinByName(name)
         whenJoined(name, function()
-            later(channelTiming.leave, function()
+            later(channelTiming.join, function()
                 local mine = joinedNumber()
                 if not lib.UsesChannel() or mine then
                     finishPlacing()
                 elseif lib.stats.channelJoinAttempt < MAX_ATTEMPTS then
-
                     later(channelTiming.retry, joinOurs)
                 else
                     finishPlacing(false)
@@ -5120,51 +5115,7 @@ local function relocate()
         end)
     end
 
-    local function addPad(attempt)
-        if not lib.UsesChannel() then finishPlacing() return end
-        if joinedNumber() then finishPlacing() return end
-        if not anyTargetSlotFree() then
-            sharedChannel.occupied = true
-            finishPlacing(false)
-            return
-        end
-        local lowestFree
-        for slot = 1, TARGET_SLOT - 1 do
-            if slotFree(slot) then lowestFree = slot; break end
-        end
-        if not lowestFree then joinOurs() return end
-        attempt = attempt or 1
-        if attempt == 1 then
-            if count >= MAX_PADS then finishPlacing(false) return end
-            count = count + 1
-        end
-        local name = sharedChannel.padPrefix .. count
-        local requestedAt = clock()
-        if not channelNumber(name) then joinByName(name) end
-        whenJoined(name, function(index)
-            if index then
-                if index > lowestFree then
-                    for k = lowestFree, min(index - 1, TARGET_SLOT - 1) do
-                        if slotFree(k) then knownReserved[k] = true end
-                    end
-                end
-                if index >= TARGET_SLOT then
-                    leaveByName(name)
-                    joinOurs()
-                    return
-                end
-                local wait = max(0, channelTiming.join - (clock() - requestedAt))
-                later(wait, addPad)
-            elseif attempt < MAX_ATTEMPTS then
-
-                later(channelTiming.retry, function() addPad(attempt + 1) end)
-            else
-                finishPlacing(false)
-            end
-        end)
-    end
-
-    later(firstDelay, addPad)
+    joinOurs()
 end
 
 function lib.JoinChannel()

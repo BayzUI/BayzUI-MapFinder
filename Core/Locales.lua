@@ -1211,3 +1211,76 @@ LOCALES.koKR.pasteActiveFmt = "진행 중 [%d/%d]: %s (%.1f, %.1f) · 도착 시
 LOCALES.koKR.pasteDone = "등록된 모든 좌표 경로에 도착했습니다!"
 LOCALES.koKR.pasteCleared = "좌표 경로 큐를 초기화했습니다."
 LOCALES.koKR.pasteDefaultStopFmt = "지점 #%d"
+
+local campfireStrings = {
+    enUS = {
+        campfireRadar = "Live shared campfire radar",
+        campfirePinTitle = "Campfire",
+        campfireTimeLeftFmt = "Time left: %s",
+        campfireLayerFmt = "Layer #%d",
+        campfireSameLayerFmt = "Same layer #%d",
+        campfireClickHint = "Click: 3D beam & waypoint",
+    },
+    koKR = {
+        campfireRadar = "야영(모닥불) 실시간 공유 레이더",
+        campfirePinTitle = "야영 모닥불",
+        campfireTimeLeftFmt = "남은 시간: %s",
+        campfireLayerFmt = "위상 #%d",
+        campfireSameLayerFmt = "같은 위상 #%d",
+        campfireClickHint = "클릭: 3D 빛기둥으로 길안내",
+    },
+    deDE = {
+        campfireRadar = "Geteiltes Lagerfeuer-Radar",
+        campfirePinTitle = "Lagerfeuer",
+        campfireTimeLeftFmt = "Verbleibend: %s",
+        campfireLayerFmt = "Ebene #%d",
+        campfireSameLayerFmt = "Gleiche Ebene #%d",
+        campfireClickHint = "Klick: 3D-Strahl & Wegpunkt",
+    },
+    frFR = {
+        campfireRadar = "Radar de feux de camp partagés",
+        campfirePinTitle = "Feu de camp",
+        campfireTimeLeftFmt = "Temps restant : %s",
+        campfireLayerFmt = "Couche #%d",
+        campfireSameLayerFmt = "Même couche #%d",
+        campfireClickHint = "Clic : rayon 3D et point de passage",
+    },
+    esES = {
+        campfireRadar = "Radar de fogatas compartidas",
+        campfirePinTitle = "Fogata",
+        campfireTimeLeftFmt = "Tiempo restante: %s",
+        campfireLayerFmt = "Capa #%d",
+        campfireSameLayerFmt = "Misma capa #%d",
+        campfireClickHint = "Clic: haz 3D y punto de ruta",
+    },
+    ruRU = {
+        campfireRadar = "Радар общих костров",
+        campfirePinTitle = "Костёр",
+        campfireTimeLeftFmt = "Осталось: %s",
+        campfireLayerFmt = "Слой #%d",
+        campfireSameLayerFmt = "Тот же слой #%d",
+        campfireClickHint = "Клик: 3D-луч и метка",
+    },
+    zhCN = {
+        campfireRadar = "实时共享营火雷达",
+        campfirePinTitle = "营火",
+        campfireTimeLeftFmt = "剩余时间：%s",
+        campfireLayerFmt = "位面 #%d",
+        campfireSameLayerFmt = "同位面 #%d",
+        campfireClickHint = "点击：3D 光柱导航",
+    },
+    zhTW = {
+        campfireRadar = "即時共享營火雷達",
+        campfirePinTitle = "營火",
+        campfireTimeLeftFmt = "剩餘時間：%s",
+        campfireLayerFmt = "位面 #%d",
+        campfireSameLayerFmt = "同位面 #%d",
+        campfireClickHint = "點擊：3D 光柱導航",
+    },
+}
+for loc, tbl in pairs(campfireStrings) do
+    local dst = LOCALES[loc]
+    if dst then
+        for k, v in pairs(tbl) do dst[k] = v end
+    end
+end

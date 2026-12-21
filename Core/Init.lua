@@ -68,6 +68,7 @@ function ns.InitializeDatabase()
     if CONST_DB.rareAlert == nil then CONST_DB.rareAlert = true end
     if CONST_DB.rareAlertSound == nil then CONST_DB.rareAlertSound = true end
     if CONST_DB.sharedRareAlert == nil then CONST_DB.sharedRareAlert = true end
+    if CONST_DB.campfireRadar == nil then CONST_DB.campfireRadar = true end
     if CONST_DB.questLogPins == nil then CONST_DB.questLogPins = true end
     if CONST_DB.questLogPinsAll == nil then CONST_DB.questLogPinsAll = false end
     if CONST_DB.questObjectivePins == nil then CONST_DB.questObjectivePins = true end

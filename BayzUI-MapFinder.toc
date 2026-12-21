@@ -112,6 +112,7 @@ Modules\QuestLogPins.lua
 Modules\ServiceNpcPins.lua
 Modules\QuestObjectivePins.lua
 Modules\RareAlert.lua
+Modules\CampfireRadar.lua
 Modules\NpcSpots.lua
 Modules\ZoneExits.lua
 Modules\PetsAndRouting.lua

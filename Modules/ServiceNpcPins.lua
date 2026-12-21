@@ -857,13 +857,48 @@ function GatherPins.forget()
 end
 
 if ns.Share and ns.Share.RegisterCallback then
-    ns.Share.RegisterCallback("BayzUI-MapFinder-Gather", function(kinds)
-        if type(kinds) ~= "table" or not (kinds.gather or kinds.mapMarks) then return end
+    local gatherQueued = false
+    local lastGatherApplyAt = -1000
+    local MIN_GATHER_APPLY_GAP = 30
+    local function applyGatherChange()
+        gatherQueued = false
+        if InCombatLockdown and InCombatLockdown() then
+            if C_Timer and C_Timer.After then
+                gatherQueued = true
+                C_Timer.After(5, applyGatherChange)
+            end
+            return
+        end
+        lastGatherApplyAt = (type(GetTime) == "function" and GetTime()) or 0
         spotsByContinent = nil
         invalidateMiniCache()
         syncGatherDriver()
         if WorldMapFrame and WorldMapFrame:IsShown() and GatherPins.refresh then pcall(GatherPins.refresh) end
-        if kinds.mapMarks and GatherPins.updateMinimap then pcall(GatherPins.updateMinimap) end
+    end
+    ns.Share.RegisterCallback("BayzUI-MapFinder-Gather", function(kinds)
+        if type(kinds) ~= "table" or not (kinds.gather or kinds.mapMarks) then return end
+        if kinds.mapMarks then
+            spotsByContinent = nil
+            invalidateMiniCache()
+            syncGatherDriver()
+            if WorldMapFrame and WorldMapFrame:IsShown() and GatherPins.refresh then pcall(GatherPins.refresh) end
+            if GatherPins.updateMinimap then pcall(GatherPins.updateMinimap) end
+            return
+        end
+        if C_Timer and C_Timer.After then
+            if not gatherQueued then
+                gatherQueued = true
+                local now = (type(GetTime) == "function" and GetTime()) or 0
+                local delay = 5
+                if lastGatherApplyAt > 0 then
+                    local remain = (lastGatherApplyAt + MIN_GATHER_APPLY_GAP) - now
+                    if remain > delay then delay = remain end
+                end
+                C_Timer.After(delay, applyGatherChange)
+            end
+        else
+            applyGatherChange()
+        end
     end)
 end
 

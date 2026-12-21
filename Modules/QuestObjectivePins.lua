@@ -1698,6 +1698,7 @@ local function lootPosition()
 end
 
 local function learnFromLoot()
+    if not enabled() then return end
     if not (GetNumLootItems and GetLootSlotLink and GetLootSourceInfo) then return end
     local wanted = {}
     for _, quest in ipairs(quests) do
@@ -1756,6 +1757,7 @@ local function npcIdFromGuid(guid)
 end
 
 local function learnFromUnitTooltip(tooltip, data)
+    if not enabled() then return end
     if tooltip ~= GameTooltip or type(data) ~= "table" or type(data.lines) ~= "table" then return end
     local npcId = npcIdFromGuid(data.guid)
     if not npcId then return end
@@ -1793,16 +1795,58 @@ if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and
     end)
 end
 
-events:SetScript("OnEvent", function(_, event, arg1)
-    if event == "LOOT_OPENED" then
-        pcall(learnFromLoot)
-        return
+local function hasActiveItemObjective()
+    for i = 1, #quests do
+        local objs = quests[i].objectives
+        if objs then
+            for j = 1, #objs do
+                local o = objs[j]
+                if o and not o.finished and o.type == "item" then return true end
+            end
+        end
     end
+    return false
+end
+
+local minimapQueued = false
+local function queueMinimapOnly()
+    if queued or minimapQueued or not (C_Timer and C_Timer.After) then return end
+    minimapQueued = true
+    C_Timer.After(0.25, function()
+        minimapQueued = false
+        if queued or not enabled() then return end
+        QuestObjectivePins.refreshWorld()
+        QuestObjectivePins.rebuildMinimapPoints()
+    end)
+end
+
+events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 == "Blizzard_WorldMap" then installMapHooks() end
         return
     end
     if event == "PLAYER_LOGIN" then installMapHooks() end
+    if not enabled() then return end
+    if event == "LOOT_OPENED" then
+        pcall(learnFromLoot)
+        return
+    end
+    if event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "ZONE_CHANGED_NEW_AREA" then
+        if #quests > 0 then
+            local fnMap = C_Map and C_Map.GetBestMapForUnit
+            if fnMap then
+                local okM, curMap = pcall(fnMap, "player")
+                if okM and type(curMap) == "number" and not isSecret(curMap) and curMap == miniMapID then
+                    return
+                end
+            end
+            queueMinimapOnly()
+            return
+        end
+    elseif event == "BAG_UPDATE_DELAYED" then
+        if InCombatLockdown and InCombatLockdown() then return end
+        if #quests > 0 and not hasActiveItemObjective() then return end
+    end
     queueRefresh()
 end)
 

@@ -149,6 +149,7 @@ end
 
 function PR.InspectWildUnit(unit)
     if type(unit) ~= "string" or type(UnitGUID) ~= "function" then return nil end
+    if not petById and ns.IsLocationsReady and not ns.IsLocationsReady() then return nil end
     if type(UnitIsPlayer) == "function" then
         local okP, isP = pcall(UnitIsPlayer, unit)
         if okP and not isSecret(isP) and isP then return nil end

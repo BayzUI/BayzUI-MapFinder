@@ -1737,7 +1737,7 @@ function EntityExplorerPanel.init()
     liveStrip:SetHeight(20)
     uiPanel.liveStrip = liveStrip
 
-    local function makeStatusChip(parent, borderCol, bgCol, withClose, onClick, onClose)
+    local function makeStatusChip(parent, borderCol, bgCol, withClose, onClick, onClose, tipFn)
         local chip = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
         chip:SetHeight(20)
         if chip.SetBackdrop then
@@ -1758,14 +1758,44 @@ function EntityExplorerPanel.init()
             xBtn.t:SetPoint("CENTER")
             xBtn.t:SetText("×")
             xBtn.t:SetTextColor(1.0, 0.65, 0.65)
-            xBtn:SetScript("OnEnter", function(s) s.t:SetTextColor(1, 1, 1) end)
-            xBtn:SetScript("OnLeave", function(s) s.t:SetTextColor(1.0, 0.65, 0.65) end)
+            xBtn:SetScript("OnEnter", function(s)
+                s.t:SetTextColor(1, 1, 1)
+                if GameTooltip then
+                    GameTooltip:SetOwner(s, "ANCHOR_TOP")
+                    GameTooltip:SetText(ns.activeLocale == "koKR" and "해제" or "Clear", 1.0, 0.65, 0.65)
+                    GameTooltip:Show()
+                end
+            end)
+            xBtn:SetScript("OnLeave", function(s)
+                s.t:SetTextColor(1.0, 0.65, 0.65)
+                if GameTooltip and GameTooltip:IsOwned(s) then GameTooltip:Hide() end
+            end)
             xBtn:SetScript("OnClick", function() if onClose then onClose() end end)
             chip.xBtn = xBtn
             chip.label:SetPoint("RIGHT", xBtn, "LEFT", -2, 0)
         else
             chip.label:SetPoint("RIGHT", -6, 0)
         end
+        chip:SetScript("OnEnter", function(self)
+            if self.SetBackdropBorderColor then
+                self:SetBackdropBorderColor(borderCol[1], borderCol[2], borderCol[3], 1.0)
+            end
+            if tipFn and GameTooltip then
+                local title, desc = tipFn()
+                if title then
+                    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                    GameTooltip:SetText(title, borderCol[1], borderCol[2], borderCol[3])
+                    if desc then GameTooltip:AddLine(desc, 0.92, 0.95, 0.98, true) end
+                    GameTooltip:Show()
+                end
+            end
+        end)
+        chip:SetScript("OnLeave", function(self)
+            if self.SetBackdropBorderColor then
+                self:SetBackdropBorderColor(borderCol[1], borderCol[2], borderCol[3], 0.85)
+            end
+            if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end)
         chip:SetScript("OnClick", function() if onClick then onClick() end end)
         chip:Hide()
         return chip
@@ -1785,7 +1815,12 @@ function EntityExplorerPanel.init()
                 if mID then moveWorldMap(mID) end
             end
         end,
-        function() EntityExplorerPanel.clearPointedSpawn() end)
+        function() EntityExplorerPanel.clearPointedSpawn() end,
+        function()
+            local ko = ns.activeLocale == "koKR"
+            return ko and "추적 중인 핀" or "Active Waypoint",
+                ko and "클릭: 해당 지역 지도로 이동 · ×: 핀 해제" or "Click: Jump to map · ×: Clear waypoint"
+        end)
 
     local loopChip = makeStatusChip(liveStrip, { 0.98, 0.82, 0.28 }, { 0.19, 0.15, 0.06 }, true,
         function()
@@ -1797,6 +1832,11 @@ function EntityExplorerPanel.init()
             local pr = ns.PetsAndRouting
             if pr and pr.ClearLoop then pr.ClearLoop() end
             syncLoopBar()
+        end,
+        function()
+            local ko = ns.activeLocale == "koKR"
+            return ko and "파밍 루프 진행" or "Farming Loop",
+                ko and "클릭: 다음 채집·파밍 지점으로 이동 · ×: 루프 종료" or "Click: Advance to next node · ×: Stop loop"
         end)
 
     local rareChip = makeStatusChip(liveStrip, { 0.84, 0.50, 1.00 }, { 0.18, 0.10, 0.24 }, false,
@@ -1807,7 +1847,12 @@ function EntityExplorerPanel.init()
             elseif r and r.mapID and r.x and r.y and ns.PlanSmartRoute then
                 ns.PlanSmartRoute(r.mapID, r.x, r.y, r.name, { source = "BayzUI - Map Finder" })
             end
-        end, nil)
+        end, nil,
+        function()
+            local ko = ns.activeLocale == "koKR"
+            return ko and "현재 지역 희귀 목격" or "Nearby Rare Sighting",
+                ko and "클릭: 지도에 표시하고 길 안내 시작" or "Click: Highlight on map & start route"
+        end)
 
     updateLiveStatusStrip = function()
         if not liveStrip then return end

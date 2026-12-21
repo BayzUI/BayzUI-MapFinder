@@ -175,6 +175,11 @@ local function learnMob(npcID, spot, fromOthers)
 end
 
 local learnedObjects = {}
+local appliedGatherSpots = setmetatable({}, { __mode = "k" })
+local appliedGatherObjRef = nil
+local appliedGatherSeedRef = nil
+local appliedRareSightings = setmetatable({}, { __mode = "k" })
+local appliedRareMobSpots = setmetatable({}, { __mode = "k" })
 
 local function learnObject(objectID, spot, fromOthers)
     if not (type(objectID) == "number" and validSpot(spot)) then return false end
@@ -204,6 +209,13 @@ end
 function NpcSpots.ApplyGather()
     local s = share()
     if not s then return end
+    local objs = objectIndex()
+    if not objs or next(objs) == nil then return end
+    if appliedGatherObjRef ~= objs then
+        appliedGatherObjRef = objs
+        appliedGatherSeedRef = nil
+        appliedGatherSpots = setmetatable({}, { __mode = "k" })
+    end
     local okData, data = pcall(s.Data)
     local gather = okData and type(data) == "table" and data.gather
     local any = false
@@ -213,17 +225,30 @@ function NpcSpots.ApplyGather()
     for objectID, spots in pairs(type(gather) == "table" and gather or {}) do
         if type(objectID) == "number" and type(spots) == "table" then
             local id = alias[objectID] or objectID
-            for _, sp in ipairs(spots) do
-                if learnObject(id, sp, type(sp) == "table" and sp.shared == true) then any = true end
+            if objs[id] then
+                for _, sp in ipairs(spots) do
+                    if type(sp) == "table" then
+                        local tag = sp.shared == true and 2 or 1
+                        if appliedGatherSpots[sp] ~= tag then
+                            appliedGatherSpots[sp] = tag
+                            if learnObject(id, sp, tag == 2) then any = true end
+                        end
+                    end
+                end
             end
         end
     end
     local seed = type(s.Seed) == "function" and s.Seed("gather")
-    for objectID, spots in pairs(type(seed) == "table" and seed or {}) do
-        if type(objectID) == "number" and type(spots) == "table" then
-            local id = alias[objectID] or objectID
-            for _, sp in ipairs(spots) do
-                if learnObject(id, sp, true) then any = true end
+    if type(seed) == "table" and seed ~= appliedGatherSeedRef then
+        appliedGatherSeedRef = seed
+        for objectID, spots in pairs(seed) do
+            if type(objectID) == "number" and type(spots) == "table" then
+                local id = alias[objectID] or objectID
+                if objs[id] then
+                    for _, sp in ipairs(spots) do
+                        if learnObject(id, sp, true) then any = true end
+                    end
+                end
             end
         end
     end
@@ -261,20 +286,26 @@ function NpcSpots.ApplyRares()
     local t = store()
     if not t then return end
     for npcID, r in pairs(type(rare) == "table" and rare or {}) do
-        local spot = type(npcID) == "number" and sightingSpot(r)
-        if spot then
-            local row = type(t[npcID]) == "table" and t[npcID] or {}
+        if type(npcID) == "number" and type(r) == "table" then
+            local sig = tostring(r.m or "") .. ":" .. tostring(r.x or "") .. ":" .. tostring(r.y or "") .. ":" .. (r.shared and "1" or "0")
+            if appliedRareSightings[r] ~= sig then
+                appliedRareSightings[r] = sig
+                local spot = sightingSpot(r)
+                if spot then
+                    local row = type(t[npcID]) == "table" and t[npcID] or {}
 
-            if not (row.own and not row.mob) then
-                row.seen = type(row.seen) == "table" and row.seen or {}
-                if not nearAny(row.seen, spot, MOB_GAP) and #row.seen < MAX_RARE_SEEN then
+                    if not (row.own and not row.mob) then
+                        row.seen = type(row.seen) == "table" and row.seen or {}
+                        if not nearAny(row.seen, spot, MOB_GAP) and #row.seen < MAX_RARE_SEEN then
 
-                    if r.shared then spot.shared = true end
-                    row.seen[#row.seen + 1] = spot
+                            if r.shared then spot.shared = true end
+                            row.seen[#row.seen + 1] = spot
+                        end
+                        row.mob = true
+                        row.flags = 0
+                        t[npcID] = row
+                    end
                 end
-                row.mob = true
-                row.flags = 0
-                t[npcID] = row
             end
         end
     end
@@ -282,7 +313,13 @@ function NpcSpots.ApplyRares()
         local npcID = tonumber(key)
         if npcID and type(row) == "table" and row.mob then
             for _, sp in ipairs(type(row.seen) == "table" and row.seen or {}) do
-                learnMob(npcID, sp, type(sp) == "table" and sp.shared == true)
+                if type(sp) == "table" then
+                    local tag = sp.shared == true and 2 or 1
+                    if appliedRareMobSpots[sp] ~= tag then
+                        appliedRareMobSpots[sp] = tag
+                        learnMob(npcID, sp, tag == 2)
+                    end
+                end
             end
         end
     end
@@ -457,10 +494,14 @@ if s and type(s.RegisterCallback) == "function" then
             if kinds[kind] and not queued[kind] then
                 queued[kind] = true
                 local function run()
+                    if InCombatLockdown and InCombatLockdown() and C_Timer and C_Timer.After then
+                        C_Timer.After(5, run)
+                        return
+                    end
                     queued[kind] = nil
                     pcall(fn)
                 end
-                if C_Timer and C_Timer.After then C_Timer.After(2, run) else run() end
+                if C_Timer and C_Timer.After then C_Timer.After(5, run) else run() end
             end
         end
     end)
@@ -468,7 +509,8 @@ end
 
 if s and type(s.RegisterKind) == "function" then
     s.RegisterKind(KIND, {
-        own = function()
+        budgetOwn = true,
+        own = function(pause)
             local out = {}
             for npcID, row in pairs(store() or {}) do
                 if type(npcID) == "number" and type(row) == "table" then
@@ -480,6 +522,7 @@ if s and type(s.RegisterKind) == "function" then
                         out[#out + 1] = body(npcID, row.own, tonumber(row.flags) or 1)
                     end
                 end
+                if pause then pause() end
             end
             return out
         end,

@@ -1,5 +1,5 @@
 local _, ns = ...
-local LIB_VERSION = 43
+local LIB_VERSION = 46
 
 local _bzExisting = rawget(_G, "BayzUI_GamePad")
 if type(_bzExisting) == "table" then
@@ -288,8 +288,9 @@ function lib.LayoutDefaultLaunchers()
             end
             table.sort(rows, function(a, b)
                 if #a.nodes ~= #b.nodes then return #a.nodes > #b.nodes end
-                if abs(a.y - b.y) > 1 then return a.y > b.y end
-                return false
+                local ya, yb = math.floor(a.y + 0.5), math.floor(b.y + 0.5)
+                if ya ~= yb then return ya > yb end
+                return a.y > b.y
             end)
             local rowNodes = rows[1].nodes
             table.sort(rowNodes, function(a, b)
@@ -520,38 +521,53 @@ function lib.RegisterLauncher(btn, trimPx, optsOrSave)
     end
     if not lib.__bzTipHooked and GameTooltip and type(GameTooltip.HookScript) == "function" then
         lib.__bzTipHooked = true
+        local function hasDockLine(tip)
+            local n = ask(tip, "NumLines")
+            if type(n) ~= "number" or n <= 0 then return false end
+            local prefix = ask(tip, "GetName") or "GameTooltip"
+            for i = 1, n do
+                local fs = rawget(_G, prefix .. "TextLeft" .. i)
+                local txt = fs and ask(fs, "GetText")
+                if type(txt) == "string"
+                    and (txt:find("자석 정렬", 1, true) or txt:find("Magnet docked", 1, true)) then
+                    return true
+                end
+            end
+            return false
+        end
         pcall(GameTooltip.HookScript, GameTooltip, "OnShow", function(tip)
             if tip.__bzDockTipGuard then return end
             local owner = ask(tip, "GetOwner")
             if not (owner and lib.launchers[owner]) or owner.dragging then return end
             local function appendDockLine()
-                if tip.__bzDockTipGuard or not tip:IsShown() then return end
+                if tip.__bzDockTipGuard or ask(tip, "IsShown") ~= true then return end
                 if ask(tip, "GetOwner") ~= owner or owner.dragging then return end
+                if hasDockLine(tip) then return end
                 local cluster = findLauncherCluster and findLauncherCluster(owner)
                 if not cluster or #cluster <= 1 then return end
                 local ko = GetLocale and GetLocale() == "koKR"
                 tip.__bzDockTipGuard = true
                 if isFirstInCluster and isFirstInCluster(cluster[1], cluster) then
-                    tip:AddLine(
+                    pcall(
+                        tip.AddLine,
+                        tip,
                         ko and ("자석 정렬 (" .. #cluster .. "개) · 드래그: 전체 이동 · Shift+드래그: 분리")
                             or ("Magnet docked (" .. #cluster .. ") · Drag: move all · Shift+Drag: detach"),
                         0.42, 0.88, 0.96, true
                     )
                 else
-                    tip:AddLine(
+                    pcall(
+                        tip.AddLine,
+                        tip,
                         ko and "자석 정렬됨 · 첫 번째 아이콘 드래그: 전체 이동 · 드래그: 분리/정렬"
                             or "Magnet docked · Drag 1st icon to move all · Drag: detach/snap",
                         0.58, 0.78, 0.84, true
                     )
                 end
-                tip:Show()
+                pcall(tip.Show, tip)
                 tip.__bzDockTipGuard = nil
             end
-            if C_Timer and C_Timer.After then
-                C_Timer.After(0, appendDockLine)
-            else
-                appendDockLine()
-            end
+            appendDockLine()
         end)
     end
     ensureDockEvents()
@@ -1659,6 +1675,11 @@ if not lib.viewPoll then
     lib.viewPoll:SetScript("OnUpdate", function(_, elapsed)
         wait = wait - elapsed
         if wait > 0 then return end
+        if not (lib.IsActive and lib.IsActive()) then
+            lib.viewWasDown = false
+            wait = 1.0
+            return
+        end
         wait = 0.03
         if lib.PollMapView then pcall(lib.PollMapView) end
     end)
@@ -1852,6 +1873,13 @@ do
     lib.markPoll:SetScript("OnUpdate", function(_, elapsed)
         wait = wait - elapsed
         if wait > 0 then return end
+        if not lib.mapHover then
+            local map = rawget(_G, "WorldMapFrame")
+            if not (lib.IsActive and lib.IsActive()) or not (map and map.IsShown and map:IsShown()) then
+                wait = 0.5
+                return
+            end
+        end
         wait = 0.06
         if lib.MapHoverTick and (lib.mapHover or next(lib.mapMarks)) then pcall(lib.MapHoverTick) end
     end)

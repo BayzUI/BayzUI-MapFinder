@@ -1,11 +1,9 @@
-# v1.0.2
+# v1.0.3
 
 ### 한국어
-- 야영(모닥불) 실시간 공유 레이더 + 3D 빛기둥 기능 추가: 같은 위상 사용자 간 모닥불 위치·남은 시간을 조용히 공유합니다.
-- 공유 데이터 수신 시 기본 채집·NPC 데이터 반복 재스캔으로 발생하던 400~799ms 끊김과 초기 메모리 급증을 대폭 개선했습니다.
-- 검색 패널 마우스오버 툴팁을 보강하고 공용 게임패드·공유 라이브러리를 최신화했습니다.
+- 최근 클릭·사용한 BayzUI 창이 자동으로 최상단에 표시되도록 공용 창 포커스 관리를 추가했습니다.
+- 이동 가능한 검색 및 설정 창을 게임 화면 밖으로도 자유롭게 옮길 수 있도록 화면 경계 제한을 해제했습니다.
 
 ### English
-- Added Campfire Radar with layer-aware peer sync, map pins, and 3D light-beam tracking.
-- Eliminated 400–799ms periodic hitches and startup memory spikes caused by repeated full rescanning on shared-data updates.
-- Added missing search-panel hover tooltips and updated shared gamepad/sync libraries.
+- Added shared BayzUI window focus management so the most recently used window automatically rises to the front.
+- Removed strict screen-edge clamping so movable search and settings windows can be dragged freely past screen borders.

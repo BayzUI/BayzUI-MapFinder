@@ -1,5 +1,5 @@
 local ADDON_NAME, ns = ...
-local LIB_VERSION = 13
+local LIB_VERSION = 14
 
 local _bzExisting = rawget(_G, "BayzUISettings")
 if type(_bzExisting) == "table" then
@@ -1637,15 +1637,16 @@ local function build(win)
     frame:Hide()
     win.frame = frame
     frame.bzSettings = win
-    frame:SetFrameStrata(type(spec.strata) == "string" and spec.strata or "DIALOG")
+    frame:SetFrameStrata(type(spec.strata) == "string" and spec.strata or "HIGH")
     frame:SetToplevel(true)
-    frame:SetClampedToScreen(true)
+    frame:SetClampedToScreen(false)
     frame:EnableMouse(true)
     frame:SetMovable(true)
     frame:SetSize(WIDTH, HEAD_Y + REGION + FOOT)
     win.art = windowArt(win, frame)
     local look = rawget(_G, "BayzUILook")
     if look and look.WindowRim then look.WindowRim(frame, win.accent) end
+    if look and look.ManageWindow then look.ManageWindow(frame) end
 
     local header = CreateFrame("Frame", nil, frame)
     header:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
@@ -1654,6 +1655,8 @@ local function build(win)
     header:EnableMouse(true)
     header:RegisterForDrag("LeftButton")
     header:SetScript("OnDragStart", function()
+        local lk = rawget(_G, "BayzUILook")
+        if lk and lk.BringToFront then lk.BringToFront(frame) end
         win.moving = true
         frame:StartMoving()
     end)

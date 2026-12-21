@@ -1,6 +1,6 @@
 -- Shared window renderer. Each addon binds its icon color at load time, including unnamed controls.
 local packageName,namespace=...
-local LIB_VERSION = 6
+local LIB_VERSION = 7
 local _bzExisting=rawget(_G,"BayzUI_Skin")
 if type(_bzExisting)=="table" and (_bzExisting.version or 0)>=LIB_VERSION and _bzExisting.ForAddon then
     if type(namespace)=="table" then namespace.Skin=_bzExisting.ForAddon(packageName) end
@@ -209,6 +209,7 @@ function engine.ForAddon(name)
         f.__bzSkinWindow=fill
         local look=rawget(_G,"BayzUILook")
         if look and look.WindowRim then look.WindowRim(f,brand) end
+        if look and look.ManageWindow then look.ManageWindow(f) end
         ui.WindowAlpha(f,alpha)
         f.__bzBrand=hex
         rule(f,"BOTTOM",3,shadow,"shade",-3,0,0,-8)

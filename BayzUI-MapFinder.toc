@@ -1,4 +1,4 @@
-## Interface: 16001
+## Interface: 16001, 16002
 ## Title: BayzUI - Map Finder
 ## Title-enUS: BayzUI - Map Finder
 ## Title-koKR: BayzUI - Map Finder

@@ -825,6 +825,21 @@ function WorldMapCanvasEnhancer.obtainTransitPin(entryIndex)
         end
         GameTooltip:SetText(titleStr, unpack(Theme.accent))
         GameTooltip:AddLine(string.format("[%s] (%.1f, %.1f)", facText, apiInfo.x, apiInfo.y), fcVal[1], fcVal[2], fcVal[3])
+        local liveT = rawget(_G, "BayzUI_LiveTransit")
+        local fmDB = rawget(_G, "BayzUI_FlightMapDB")
+        if type(liveT) == "table" and type(liveT.FindForStop) == "function"
+            and type(liveT.Predict) == "function" and type(liveT.StatusText) == "function"
+            and (type(fmDB) ~= "table" or fmDB.liveTransit ~= false) then
+            local curMapID = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+            local r, side = curMapID and liveT.FindForStop(curMapID, apiInfo.x, apiInfo.y, apiInfo.kind)
+            if r and side then
+                local pred = liveT.Predict(r.id, side)
+                local statusTxt, sr, sg, sb = liveT.StatusText(pred)
+                if type(statusTxt) == "string" and statusTxt ~= "" then
+                    GameTooltip:AddLine(statusTxt, sr or 1, sg or 0.84, sb or 0.3)
+                end
+            end
+        end
         if apiInfo.dest then
             GameTooltip:AddLine(L.transitClick or "Click: Open destination map", unpack(Theme.muted))
         end

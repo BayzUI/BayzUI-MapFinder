@@ -67,6 +67,7 @@ local L_EN = {
     padOpenMap = "With the gamepad on, open the World Map first, then search.",
     gatherShared = "Gathered here by an BayzUI user",
     spotShared = "Spot shared by BayzUI users",
+    gatherBlackLotusBonus = "Bonus: 1-3% extra Black Lotus chance",
 }
 
 local LOCALES = {
@@ -134,6 +135,7 @@ local LOCALES = {
         padOpenMap = "게임패드 사용 중에는 지도를 먼저 연 뒤 검색하세요.",
         gatherShared = "BayzUI 사용자가 여기서 채집함",
         spotShared = "BayzUI 사용자가 알려 준 위치",
+        gatherBlackLotusBonus = "보너스: 검은 연꽃 추가 획득 가능 (1~3%)",
     }, { __index = L_EN }),
     deDE = setmetatable({
         title = "BayzUI - Map Finder",
@@ -198,6 +200,7 @@ local LOCALES = {
         padOpenMap = "Mit aktiviertem Gamepad zuerst die Weltkarte öffnen, dann suchen.",
         gatherShared = "Hier von einem BayzUI-Nutzer gesammelt",
         spotShared = "Von BayzUI-Nutzern gemeldeter Ort",
+        gatherBlackLotusBonus = "Bonus: 1-3 % Chance auf extra Schwarzen Lotus",
     }, { __index = L_EN }),
     frFR = setmetatable({
         title = "BayzUI - Map Finder",
@@ -262,6 +265,7 @@ local LOCALES = {
         padOpenMap = "Avec la manette activée, ouvrez d'abord la carte du monde, puis cherchez.",
         gatherShared = "Récolté ici par un utilisateur BayzUI",
         spotShared = "Lieu signalé par des utilisateurs BayzUI",
+        gatherBlackLotusBonus = "Bonus : 1-3 % de chance de Lotus noir en plus",
     }, { __index = L_EN }),
     esES = setmetatable({
         title = "BayzUI - Map Finder",
@@ -326,6 +330,7 @@ local LOCALES = {
         padOpenMap = "Con el mando activado, abre primero el mapa del mundo y luego busca.",
         gatherShared = "Recolectado aquí por un usuario de BayzUI",
         spotShared = "Lugar indicado por usuarios de BayzUI",
+        gatherBlackLotusBonus = "Extra: 1-3 % de prob. de Loto negro adicional",
     }, { __index = L_EN }),
     ruRU = setmetatable({
         title = "BayzUI - Map Finder",
@@ -390,6 +395,7 @@ local LOCALES = {
         padOpenMap = "При включённом геймпаде сначала откройте карту мира, затем ищите.",
         gatherShared = "Здесь собирал пользователь BayzUI",
         spotShared = "Место от пользователей BayzUI",
+        gatherBlackLotusBonus = "Бонус: шанс 1-3% на доп. Чёрный лотос",
     }, { __index = L_EN }),
     zhCN = setmetatable({
         title = "BayzUI - Map Finder",
@@ -454,6 +460,7 @@ local LOCALES = {
         padOpenMap = "启用手柄时，请先打开世界地图再搜索。",
         gatherShared = "BayzUI 用户曾在此采集",
         spotShared = "BayzUI 用户分享的位置",
+        gatherBlackLotusBonus = "额外奖励：1-3% 几率额外获得黑莲花",
     }, { __index = L_EN }),
     zhTW = setmetatable({
         title = "BayzUI - Map Finder",
@@ -518,6 +525,7 @@ local LOCALES = {
         padOpenMap = "啟用手把時，請先開啟世界地圖再搜尋。",
         gatherShared = "BayzUI 使用者曾在此採集",
         spotShared = "BayzUI 使用者分享的位置",
+        gatherBlackLotusBonus = "額外獎勵：1-3% 機率額外獲得黑蓮花",
     }, { __index = L_EN }),
 }
 LOCALES.esMX = LOCALES.esES
@@ -1282,5 +1290,46 @@ for loc, tbl in pairs(campfireStrings) do
     local dst = LOCALES[loc]
     if dst then
         for k, v in pairs(tbl) do dst[k] = v end
+    end
+end
+
+local sparkleStrings = {
+    enUS = {
+        lootGatherSparkles = "Quest item / gather / skinning sparkles & soft-interact",
+    },
+    koKR = {
+        lootGatherSparkles = "퀘스트 물체·약초·광맥·무두질 반짝임 및 근접 상호작용 강조",
+    },
+    deDE = {
+        lootGatherSparkles = "Questobjekt-/Sammel-/Kürschnerei-Funkeln & Soft-Interact",
+    },
+    frFR = {
+        lootGatherSparkles = "Scintillement quêtes/récolte/dépeçage & interaction douce",
+    },
+    esES = {
+        lootGatherSparkles = "Destellos de misión/recolección/desuello e interacción suave",
+    },
+    ruRU = {
+        lootGatherSparkles = "Блеск заданий/сбора/снятия шкур и мягкое взаимодействие",
+    },
+    zhCN = {
+        lootGatherSparkles = "任务物品·草药·矿点·剥皮闪光与近距交互高亮",
+    },
+    zhTW = {
+        lootGatherSparkles = "任務物品·草藥·礦點·剝皮閃光與近距互動高亮",
+    },
+}
+for loc, tbl in pairs(sparkleStrings) do
+    local dst = LOCALES[loc]
+    if dst then
+        for k, v in pairs(tbl) do dst[k] = v end
+    end
+end
+OPTION_TIPS_KO.lootGatherSparkles = "퀘스트 오브젝트·약초·광맥·무두질 가능 시체에 반짝임 및 근접 상호작용 강조를 켭니다. 전투 중에는 변경을 보류하고, 블리자드 게임패드 모드 사용 시 게임패드 설정을 덮어쓰지 않습니다. 끄면 원래 설정으로 복원됩니다."
+OPTION_TIPS_EN.lootGatherSparkles = "Enables loot/quest object sparkle outline and soft-target interact highlights for quests, herbs, ore, and skinnable corpses. Deferred during combat, yields automatically to Blizzard GamePad mode, and restores original CVars when disabled."
+for loc, tips in pairs(OPTION_TIPS_OTHER) do
+    local src = sparkleStrings[loc]
+    if src then
+        tips.lootGatherSparkles = tips.lootGatherSparkles or OPTION_TIPS_EN.lootGatherSparkles
     end
 end

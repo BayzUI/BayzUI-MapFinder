@@ -57,6 +57,8 @@ function ns.InitializeDatabase()
     if CONST_DB.revealTint == nil then CONST_DB.revealTint = true end
     if CONST_DB.showCoords == nil then CONST_DB.showCoords = true end
     if CONST_DB.showZoneLevels == nil then CONST_DB.showZoneLevels = true end
+    CONST_DB.showBiomeHud, CONST_DB.biomeHudPos = nil, nil
+    if CONST_DB.lootGatherSparkles == nil then CONST_DB.lootGatherSparkles = false end
     if CONST_DB.noMapFade == nil then CONST_DB.noMapFade = true end
 
     if type(CONST_DB.mapBackdropAlpha) ~= "number" then CONST_DB.mapBackdropAlpha = nil end

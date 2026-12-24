@@ -589,11 +589,23 @@ function ServiceNpcPins.refresh()
         return known
     end
 
+    local function flightManagedByFlightMap()
+        local fm = rawget(_G, "BayzUI_FlightMapDB")
+        if type(fm) ~= "table" or fm.worldMapFlights == false then return false end
+        local isLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or rawget(_G, "IsAddOnLoaded")
+        if type(isLoaded) == "function" then
+            local ok, loaded = pcall(isLoaded, "BayzUI-FlightMap")
+            return ok and loaded == true
+        end
+        return true
+    end
+    local skipFlight = flightManagedByFlightMap()
+
     local groups = {}
     local limit = MERGE_PIXELS / cScale
     for _, spot in ipairs(ServiceNpcPins.spotsForMap(mapID)) do
         local svc = spot.svc
-        if typeEnabled(svc.typeKey) and not otherSide(svc.entry) then
+        if not (skipFlight and svc.typeKey == "flight") and typeEnabled(svc.typeKey) and not otherSide(svc.entry) then
             local px, py = spot.mx * cw, spot.my * ch
             local group
             for _, g in ipairs(groups) do
@@ -927,6 +939,15 @@ local function showGatherTooltip(self)
     local skillName = first.kind == "herb" and (L.herbSkill or "Herbalism") or (L.mineSkill or "Mining")
     local ok = (skills[first.kind] or 0) >= (first.need or 1)
     GameTooltip:AddLine(string.format("%s %d", skillName, first.need or 1), ok and 0.6 or 1, ok and 0.9 or 0.4, ok and 0.6 or 0.4)
+    local bonusMap = ns.BLACK_LOTUS_BONUS_OBJECTS
+    if bonusMap then
+        for _, spot in ipairs(list) do
+            if spot.entry and bonusMap[spot.entry.id] then
+                GameTooltip:AddLine(L.gatherBlackLotusBonus or "Bonus: 1-3% extra Black Lotus chance", 0.43, 0.91, 0.72)
+                break
+            end
+        end
+    end
     GameTooltip:AddLine(L.gatherSpotHint or "A place where it can grow (not always there)", unpack(Theme.muted))
     for _, spot in ipairs(list) do
         if spot.shared then
@@ -1299,36 +1320,102 @@ local INTERACT_CVARS = {
     SoftTargetIconGameObject = "1",
     SoftTargetInteractRange = "30",
 }
+local SPARKLE_EXTRA_CVARS = {
+    outlineModeShowLootEffectWhenDisabled = "1",
+    SoftTargetInteractOnlyInRange = "1",
+    SoftTargetNameplateInteract = "1",
+}
 local TRACK_SPELL = { herb = 2383, ore = 2580 }
 
 local function cvarGet(name)
     local fn = (C_CVar and C_CVar.GetCVar) or (type(GetCVar) == "function" and GetCVar) or nil
     if not fn then return nil end
     local ok, v = pcall(fn, name)
-    return ok and type(v) == "string" and v or nil
+    if ok and type(v) == "string" and not (issecretvalue and issecretvalue(v)) then return v end
+    return nil
 end
 local function cvarSet(name, value)
     local fn = (C_CVar and C_CVar.SetCVar) or (type(SetCVar) == "function" and SetCVar) or nil
     if fn then pcall(fn, name, value) end
+end
+local function isGamepadModeActive()
+    if C_GamePad and type(C_GamePad.IsEnabled) == "function" then
+        local ok, on = pcall(C_GamePad.IsEnabled)
+        if ok and on == true then return true end
+    end
+    local gp = cvarGet("GamePadEnable")
+    return gp == "1"
+end
+GatherPins.isGamepadModeActive = isGamepadModeActive
+
+local function softTargetGuard()
+    local g = rawget(_G, "BayzUI_SoftTargetGuard")
+    if type(g) ~= "table" then
+        g = { owners = {}, baseline = {} }
+        _G.BayzUI_SoftTargetGuard = g
+    end
+    if type(g.owners) ~= "table" then g.owners = {} end
+    if type(g.baseline) ~= "table" then g.baseline = {} end
+    return g
+end
+
+local function otherSoftTargetClaim(guard, name)
+    for owner, claims in pairs(guard.owners) do
+        if owner ~= "mapfinder" and type(claims) == "table" and claims[name] ~= nil then
+            return claims[name]
+        end
+    end
+    return nil
+end
+
+local function applyCVarGroup(group, enable, backup)
+    local guard = softTargetGuard()
+    if type(guard.owners.mapfinder) ~= "table" then guard.owners.mapfinder = {} end
+    local claims = guard.owners.mapfinder
+    for name, want in pairs(group) do
+        if guard.baseline[name] == nil and backup[name] ~= nil then
+            guard.baseline[name] = backup[name]
+        end
+        local current = cvarGet(name)
+        if current ~= nil then
+            if enable then
+                claims[name] = want
+                if guard.baseline[name] == nil then guard.baseline[name] = current end
+                if backup[name] == nil then backup[name] = guard.baseline[name] end
+                if current ~= want then cvarSet(name, want) end
+            else
+                claims[name] = nil
+                local otherClaim = otherSoftTargetClaim(guard, name)
+                if otherClaim ~= nil then
+                    if current ~= tostring(otherClaim) then cvarSet(name, otherClaim) end
+                    backup[name] = nil
+                elseif backup[name] ~= nil or guard.baseline[name] ~= nil then
+                    local baseVal = guard.baseline[name] or backup[name]
+                    if baseVal ~= nil and current ~= baseVal then cvarSet(name, baseVal) end
+                    backup[name] = nil
+                    guard.baseline[name] = nil
+                end
+            end
+        elseif not enable then
+            claims[name] = nil
+        end
+    end
 end
 
 function GatherPins.applyInteractIcons()
     if not ns.DB or (InCombatLockdown and InCombatLockdown()) then return end
     if type(ns.DB.gatherCVarBackup) ~= "table" then ns.DB.gatherCVarBackup = {} end
     local backup = ns.DB.gatherCVarBackup
-    local on = ns.DB.gatherInteractIcons ~= false and (skills.herb or skills.ore) and true or false
-    for name, want in pairs(INTERACT_CVARS) do
-        local current = cvarGet(name)
-        if current ~= nil then
-            if on then
-                if backup[name] == nil then backup[name] = current end
-                if current ~= want then cvarSet(name, want) end
-            elseif backup[name] ~= nil then
-                if current ~= backup[name] then cvarSet(name, backup[name]) end
-                backup[name] = nil
-            end
-        end
-    end
+    local sparkleOn = ns.DB.lootGatherSparkles == true
+    local gatherOn = ns.DB.gatherInteractIcons ~= false and (skills.herb or skills.ore) and true or false
+    local gamepadActive = isGamepadModeActive()
+    -- Outline sparkle CVar is safe regardless of gamepad mode; SoftTarget CVars yield when Blizzard GamePad mode is active
+    applyCVarGroup({ outlineModeShowLootEffectWhenDisabled = SPARKLE_EXTRA_CVARS.outlineModeShowLootEffectWhenDisabled }, sparkleOn, backup)
+    applyCVarGroup(INTERACT_CVARS, (not gamepadActive) and (gatherOn or sparkleOn), backup)
+    applyCVarGroup({
+        SoftTargetInteractOnlyInRange = SPARKLE_EXTRA_CVARS.SoftTargetInteractOnlyInRange,
+        SoftTargetNameplateInteract = SPARKLE_EXTRA_CVARS.SoftTargetNameplateInteract,
+    }, (not gamepadActive) and sparkleOn, backup)
 end
 
 local function trackingEntry(index)
@@ -1397,6 +1484,10 @@ local LIVE_FISH_COLOR = { 0.36, 0.86, 0.96 }
 
 local RARE_GATHER_OBJECTS = {
     [176589] = { kind = "herb", ko = "검은 연꽃", en = "Black Lotus" },
+    [566786] = { kind = "herb", ko = "악마현자", en = "Demonsage" },
+    [657410] = { kind = "herb", ko = "악마현자", en = "Demonsage" },
+    [566788] = { kind = "herb", ko = "악몽풀", en = "Marefoil" },
+    [657411] = { kind = "herb", ko = "악몽풀", en = "Marefoil" },
     [176588] = { kind = "herb", ko = "얼음송이", en = "Icecap" },
     [176587] = { kind = "herb", ko = "역병초", en = "Plaguebloom" },
     [176586] = { kind = "herb", ko = "은초롱이", en = "Mountain Silversage" },
@@ -1405,6 +1496,11 @@ local RARE_GATHER_OBJECTS = {
     [176584] = { kind = "herb", ko = "꿈풀", en = "Dreamfoil" },
     [176639] = { kind = "herb", ko = "꿈풀", en = "Dreamfoil" },
     [180168] = { kind = "herb", ko = "꿈풀", en = "Dreamfoil" },
+    [176583] = { kind = "herb", ko = "황금 산삼", en = "Golden Sansam" },
+    [176638] = { kind = "herb", ko = "황금 산삼", en = "Golden Sansam" },
+    [180167] = { kind = "herb", ko = "황금 산삼", en = "Golden Sansam" },
+    [142145] = { kind = "herb", ko = "그롬의 피", en = "Gromsblood" },
+    [176637] = { kind = "herb", ko = "그롬의 피", en = "Gromsblood" },
     [175404] = { kind = "ore",  ko = "풍부한 토륨 광맥", en = "Rich Thorium Vein" },
     [177388] = { kind = "ore",  ko = "풍부한 토륨 광맥", en = "Rich Thorium Vein" },
     [165658] = { kind = "ore",  ko = "검은무쇠 광맥", en = "Dark Iron Deposit" },
@@ -1541,6 +1637,9 @@ local function showLiveNodeTooltip(self)
     local c = isFish and LIVE_FISH_COLOR or LIVE_GATHER_COLOR
     GameTooltip:SetText(liveNodeName(node), c[1], c[2], c[3])
     GameTooltip:AddLine(liveNodeAgeText(node.age, node.layer), 0.38, 0.90, 0.65)
+    if node.id and ns.BLACK_LOTUS_BONUS_OBJECTS and ns.BLACK_LOTUS_BONUS_OBJECTS[node.id] then
+        GameTooltip:AddLine(L.gatherBlackLotusBonus or "Bonus: 1-3% extra Black Lotus chance", 0.43, 0.91, 0.72)
+    end
     GameTooltip:AddLine(string.format("%.1f, %.1f", node.x * 100, node.y * 100), unpack(Theme.muted))
     GameTooltip:AddLine(L.serviceNpcHint or "Click: set waypoint", unpack(Theme.muted))
     GameTooltip:AddDoubleLine(" ", "BayzUI - Map Finder", 0, 0, 0, 0.5, 0.5, 0.5)

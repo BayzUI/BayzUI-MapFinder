@@ -290,7 +290,13 @@ ensureWindow = function()
                                     ns.DB.mapBackdropAlpha = nil
                                     if commitMapBackdrop then commitMapBackdrop() end
                                 end },
-                            toggleRow("showTransit", function() return L.showTransit end, true, function() renderWorldTransitMarkers() end),
+                            toggleRow("showTransit", function() return L.showTransit end, true, function()
+                                renderWorldTransitMarkers()
+                                local liveT = rawget(_G, "BayzUI_LiveTransit")
+                                if type(liveT) == "table" and type(liveT.RenderPins) == "function" then
+                                    pcall(liveT.RenderPins)
+                                end
+                            end),
                             toggleRow("showRoadRoute", function() return tr("오프라인 도로 경로선 표시", "Show offline road route") end, true, function()
                                 if ns.PetsAndRouting and ns.PetsAndRouting.RenderOverlays then pcall(ns.PetsAndRouting.RenderOverlays) end
                             end),
@@ -377,6 +383,9 @@ ensureWindow = function()
                                 get = function() return gatherKindOn("gatherOre") end,
                                 set = function(on) ns.DB.gatherOre = on and true or false; redrawGatherSpots() end },
                             toggleRow("gatherInteractIcons", function() return L.gatherInteractIcons end, true, function()
+                                if ns.GatherPins and ns.GatherPins.applyInteractIcons then pcall(ns.GatherPins.applyInteractIcons) end
+                            end),
+                            toggleRow("lootGatherSparkles", function() return L.lootGatherSparkles end, false, function()
                                 if ns.GatherPins and ns.GatherPins.applyInteractIcons then pcall(ns.GatherPins.applyInteractIcons) end
                             end),
                             toggleRow("gatherAutoTrack", function() return L.gatherAutoTrack end, true, function(enabled)

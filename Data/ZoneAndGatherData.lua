@@ -398,6 +398,21 @@ local HERB_SKILL_BY_OBJECT = {
 	[176587] = 285,
 	[176588] = 290,
 	[176589] = 300,
+	[566786] = 300, [657410] = 300, -- Demonsage (Mount Hyjal)
+	[566788] = 300, [657411] = 300, -- Marefoil (Mount Hyjal)
+}
+
+-- Dec 17 WoW Forever hotfix: 9 endgame herbs with 1-3% bonus Black Lotus chance
+local BLACK_LOTUS_BONUS_OBJECTS = {
+	[142145] = true, [176637] = true,
+	[176583] = true, [176638] = true, [180167] = true,
+	[176584] = true, [176639] = true, [180168] = true,
+	[176586] = true, [176640] = true, [180166] = true,
+	[176587] = true, [176641] = true,
+	[176588] = true,
+	[176589] = true,
+	[566786] = true, [657410] = true,
+	[566788] = true, [657411] = true,
 }
 
 local MINE_SKILL_BY_OBJECT = {
@@ -445,6 +460,8 @@ for itemID, objects in pairs({
 	[13466] = { 176587 },
 	[13467] = { 176588 },
 	[13468] = { 176589 },
+	[248821] = { 566786, 657410 },
+	[248823] = { 566788, 657411 },
 	[2770]  = { 1731, 2055, 103713 },
 	[2771]  = { 1732, 2054, 103711, 1610 },
 	[2775]  = { 1733, 105569, 2653, 73940 },
@@ -682,6 +699,7 @@ ns.ZONE_KEYWORDS = ZONE_KEYWORDS
 ns.ZONE_PREFIX_LIST = ZONE_PREFIX_LIST
 ns.ALL_ZONE_KEYS = ALL_ZONE_KEYS
 ns.HERB_SKILL_BY_OBJECT = HERB_SKILL_BY_OBJECT
+ns.BLACK_LOTUS_BONUS_OBJECTS = BLACK_LOTUS_BONUS_OBJECTS
 ns.MINE_SKILL_BY_OBJECT = MINE_SKILL_BY_OBJECT
 ns.GATHER_ITEM_BY_OBJECT = GATHER_ITEM_BY_OBJECT
 ns.FRIENDLY_SUBNAME_KEYWORDS = FRIENDLY_SUBNAME_KEYWORDS

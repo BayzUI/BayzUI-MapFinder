@@ -2,7 +2,7 @@ local ADDON_NAME, ns = ...
 local type, pcall, tostring, tonumber, ipairs = type, pcall, tostring, tonumber, ipairs
 local atan2, sqrt, floor, abs = math.atan2 or math.atan, math.sqrt, math.floor, math.abs
 
-local LIB_VERSION = 8
+local LIB_VERSION = 9
 
 local lib = _G.BayzUI_WaypointArrow
 if type(lib) ~= "table" then
@@ -631,10 +631,23 @@ function lib.HideWorldBeam()
     if lib.edgeFrame and lib.edgeFrame:IsShown() then lib.edgeFrame:Hide() end
 end
 
+-- 1.60.2 (interface 16002) keeps C_Navigation and SuperTrackedFrame for the game's own code.
+-- pcall does not stop the blocked-action popup, so the beam must not touch them there.
+local function navigationReserved()
+    if type(GetBuildInfo) ~= "function" then return false end
+    local ok, _, _, _, interface = pcall(GetBuildInfo)
+    interface = ok and tonumber(interface)
+    return interface ~= nil and interface >= 16002
+end
+
 function lib.UpdateWorldBeam(distYards)
     local wantBeam = lib.IsBeamEnabled()
     local wantEdge = lib.IsEdgeEnabled()
     if (not wantBeam and not wantEdge) or turnedOff() or inInstance() or otherArrowShown() then
+        lib.HideWorldBeam()
+        return
+    end
+    if navigationReserved() then
         lib.HideWorldBeam()
         return
     end

@@ -600,12 +600,18 @@ function ServiceNpcPins.refresh()
         return true
     end
     local skipFlight = flightManagedByFlightMap()
+    local skipBattlemaster = false
+    if C_GameRules and type(C_GameRules.IsHardcoreActive) == "function" then
+        local okRule, hardcore = pcall(C_GameRules.IsHardcoreActive)
+        skipBattlemaster = okRule and hardcore == true
+    end
 
     local groups = {}
     local limit = MERGE_PIXELS / cScale
     for _, spot in ipairs(ServiceNpcPins.spotsForMap(mapID)) do
         local svc = spot.svc
-        if not (skipFlight and svc.typeKey == "flight") and typeEnabled(svc.typeKey) and not otherSide(svc.entry) then
+        if not (skipFlight and svc.typeKey == "flight") and not (skipBattlemaster and svc.typeKey == "battlemaster")
+            and typeEnabled(svc.typeKey) and not otherSide(svc.entry) then
             local px, py = spot.mx * cw, spot.my * ch
             local group
             for _, g in ipairs(groups) do

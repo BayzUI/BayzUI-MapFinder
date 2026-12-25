@@ -1244,7 +1244,7 @@ function EntityExplorerPanel.init()
         if not self.__bzSkinFace and self.SetBackdropBorderColor then self:SetBackdropBorderColor(1.0, 0.88, 0.35, 1.0) end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(L.wishlistTitle or "★ 위시리스트 출처", 1.0, 0.84, 0.20)
-        GameTooltip:AddLine(L.wishlistTip or "", unpack(Theme.text))
+        GameTooltip:AddLine(L.wishlistTip or "", Theme.text[1], Theme.text[2], Theme.text[3], true)
         GameTooltip:AddDoubleLine(" ", "BayzUI - Map Finder", 0, 0, 0, 0.5, 0.5, 0.5)
         GameTooltip:Show()
     end)

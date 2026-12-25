@@ -535,7 +535,7 @@ function QuestLogPins.obtainPin(index)
             local state = quest.complete and ("|cff40ff59" .. L.questPinReady .. "|r") or ("|cffa7b9c5" .. L.questPinActive .. "|r")
             GameTooltip:AddLine(ns.QuestLevelPrefix(quest.id) .. (quest.title or ("#" .. quest.id)) .. "  " .. state, 0.929, 0.957, 0.969, true)
         end
-        GameTooltip:AddLine(L.questPinHint, unpack(Theme.muted))
+        GameTooltip:AddLine(L.questPinHint, Theme.muted[1], Theme.muted[2], Theme.muted[3], true)
         GameTooltip:AddDoubleLine(" ", "BayzUI - Map Finder", 0, 0, 0, 0.5, 0.5, 0.5)
         GameTooltip:Show()
         if _G.BayzUITooltipTagSizer and _G.BayzUITooltipTagSizer.Refit then pcall(_G.BayzUITooltipTagSizer.Refit, GameTooltip) end

@@ -45,7 +45,9 @@ function ns.InitializeDatabase()
     if type(_G.BayzUI_MapFinderDB) ~= "table" and type(_G.BayzUI_MapFinderDB) == "table" then
         _G.BayzUI_MapFinderDB = _G.BayzUI_MapFinderDB
     end
-    _G.BayzUI_MapFinderDB = _G.BayzUI_MapFinderDB or {}
+    -- First install only: accounts that already have saved settings keep theirs.
+    _G.BayzUI_MapFinderDB = _G.BayzUI_MapFinderDB
+        or { rareCardPos = { point = "TOPLEFT", relPoint = "TOPLEFT", x = 478, y = -58 } }
     _G.BayzUI_MapFinderDB = _G.BayzUI_MapFinderDB
     local CONST_DB = _G.BayzUI_MapFinderDB
     ns.DB = CONST_DB

@@ -1,5 +1,5 @@
 local _, ns = ...
-local LIB_VERSION = 46
+local LIB_VERSION = 47
 
 local _bzExisting = rawget(_G, "BayzUI_GamePad")
 if type(_bzExisting) == "table" then
@@ -379,6 +379,11 @@ function lib.LayoutDefaultLaunchers()
     end
 
     local cx, cy = computeDefaultDockOrigin()
+    local allFirst = true
+    for _, item in ipairs(list) do
+        if not item.btn.__bzFirstLayout then allFirst = false break end
+    end
+    if allFirst then cx, cy = cx - 197, math.max(cy, 147) end
     local totalW = (#list - 1) * step
     local startX = math.floor(cx - totalW * 0.5 + 0.5)
     if startX < half + 4 then startX = half + 4 end
@@ -398,9 +403,11 @@ local function scheduleDefaultLayout()
     end
 end
 
-function lib.PlaceLauncherDefault(btn)
+-- firstLayout: the button belongs to an addon installed for the first time; the row moves only when all of them do.
+function lib.PlaceLauncherDefault(btn, firstLayout)
     if type(btn) ~= "table" then return end
     btn.__bzDefaultDock = true
+    if firstLayout ~= nil then btn.__bzFirstLayout = firstLayout and true or false end
     if ask(btn, "GetParent") ~= UIParent then
         pcall(btn.SetParent, btn, UIParent)
         pcall(btn.SetScale, btn, 1)

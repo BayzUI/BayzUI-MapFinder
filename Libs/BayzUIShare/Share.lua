@@ -1,5 +1,5 @@
 local ADDON_NAME, ns = ...
-local LIB_VERSION = 39
+local LIB_VERSION = 40
 
 local _bzExisting = rawget(_G, "BayzUI_Share")
 if type(_bzExisting) == "table" then
@@ -1428,7 +1428,7 @@ function lib.SourceName(src, locale)
     if kind == "object" and type(lib.ObjectName) == "function"
         and locale == (localeCode(GetLocale and GetLocale()) or "enUS") then
         local ok, n = pcall(lib.ObjectName, id)
-        if ok and type(n) == "string" and n ~= "" and not isSecret(n) then return n end
+        if ok and type(n) == "string" and not isSecret(n) and n ~= "" then return n end
     end
     return seen
 end
@@ -6236,7 +6236,7 @@ end
 local RECIPE_CLASS = (Enum and Enum.ItemClass and Enum.ItemClass.Recipe) or 9
 
 local function normName(text)
-    if type(text) ~= "string" or text == "" or isSecret(text) then return nil end
+    if type(text) ~= "string" or isSecret(text) or text == "" then return nil end
     return (text:lower():gsub("^%s+", ""):gsub("%s+$", ""))
 end
 

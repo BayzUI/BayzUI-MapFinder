@@ -586,7 +586,7 @@ function QuestLogPins.refresh()
     for _, quest in ipairs(QuestLogPins.collectQuests()) do
         local entry = (quest.complete or showAll) and questIndex[quest.id]
         if entry and entry.spawns then
-            if not quest.title or quest.title == "" or isSecret(quest.title) then
+            if not quest.title or isSecret(quest.title) or quest.title == "" then
                 quest.title = ns.GetLocalizedEntityName and ns.GetLocalizedEntityName(entry) or nil
             end
             local seenSpot = {}

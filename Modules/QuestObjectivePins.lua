@@ -217,7 +217,7 @@ local nameIndex
 local displayName = {}
 
 local function normalize(s)
-    if type(s) ~= "string" or s == "" or isSecret(s) then return nil end
+    if type(s) ~= "string" or isSecret(s) or s == "" then return nil end
     s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     s = s:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
     if s == "" then return nil end
@@ -307,7 +307,7 @@ local function startsWith(s, prefix)
 end
 
 function QuestObjectivePins.matchObjective(objType, text)
-    if type(text) ~= "string" or text == "" or isSecret(text) then return nil end
+    if type(text) ~= "string" or isSecret(text) or text == "" then return nil end
     QuestObjectivePins.buildNameIndex()
     local base = stripCounts(text)
     if base == "" then return nil end
@@ -525,10 +525,10 @@ end
 local function questTitle(quest)
     local prefix = ns.QuestLevelPrefix and ns.QuestLevelPrefix(quest.id) or ""
     local title = quest.title
-    if type(title) == "string" and title ~= "" and not isSecret(title) then return prefix .. title end
+    if type(title) == "string" and not isSecret(title) and title ~= "" then return prefix .. title end
     if C_QuestLog and C_QuestLog.GetTitleForQuestID then
         local ok, t = pcall(C_QuestLog.GetTitleForQuestID, quest.id)
-        if ok and type(t) == "string" and t ~= "" and not isSecret(t) then return prefix .. t end
+        if ok and type(t) == "string" and not isSecret(t) and t ~= "" then return prefix .. t end
     end
     return prefix .. "#" .. tostring(quest.id)
 end
@@ -818,7 +818,7 @@ end
 
 local function objectiveName(obj)
     local text = type(obj) == "table" and obj.text
-    if type(text) ~= "string" or text == "" or isSecret(text) then return nil end
+    if type(text) ~= "string" or isSecret(text) or text == "" then return nil end
 
     text = text:gsub("%s*%d+%s*/%s*%d+%s*$", "")
     text = text:gsub("%s*:%s*$", ""):gsub("%s*：%s*$", "")

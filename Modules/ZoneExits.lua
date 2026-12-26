@@ -89,7 +89,7 @@ end
 local function mapName(mapID)
     local info = mapInfo(mapID)
     local name = info and info.name
-    if type(name) ~= "string" or name == "" or isSecret(name) then return nil end
+    if type(name) ~= "string" or isSecret(name) or name == "" then return nil end
     return name
 end
 ZoneExits.MapName = mapName

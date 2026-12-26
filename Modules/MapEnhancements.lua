@@ -510,7 +510,7 @@ function WorldMapCanvasEnhancer.refreshZoneLevelLabel()
     if zoneLevelLabel.IsShown and not zoneLevelLabel:IsShown() then return end
     local nameFS = zoneLevelLabel.Name
     local name = nameFS and nameFS:GetText()
-    if type(name) ~= "string" or name == "" or (issecretvalue and issecretvalue(name)) then return end
+    if type(name) ~= "string" or (issecretvalue and issecretvalue(name)) or name == "" then return end
     if not zoneLevelByName then WorldMapCanvasEnhancer.buildZoneLevelNames() end
     local mapID = zoneLevelByName[name]
     local zInfo = mapID and ZONE_LEVEL_DATA[mapID]
@@ -519,7 +519,7 @@ function WorldMapCanvasEnhancer.refreshZoneLevelLabel()
     local anchor = nameFS
     local descFS = zoneLevelLabel.Description
     local desc = descFS and descFS.GetText and descFS:GetText()
-    if type(desc) == "string" and desc ~= "" and not (issecretvalue and issecretvalue(desc)) then anchor = descFS end
+    if type(desc) == "string" and not (issecretvalue and issecretvalue(desc)) and desc ~= "" then anchor = descFS end
     zoneLevelText:ClearAllPoints()
     zoneLevelText:SetPoint("TOP", anchor, "BOTTOM", 0, -4)
 

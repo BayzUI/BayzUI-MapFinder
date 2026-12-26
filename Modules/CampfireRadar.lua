@@ -48,7 +48,7 @@ local function safeNum(v)
 end
 
 local function safeStr(v)
-    if type(v) ~= "string" or v == "" or isSecret(v) then return nil end
+    if type(v) ~= "string" or isSecret(v) or v == "" then return nil end
     return v
 end
 

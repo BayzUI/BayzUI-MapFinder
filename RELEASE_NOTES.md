@@ -1,9 +1,9 @@
-# v1.0.7
+# v1.0.8
 
 ### 한국어
-- 수정: 모닥불을 찾는 동안 Lua 오류가 반복해서 나던 문제를 고쳤습니다.
-- 수정: 게임이 숨긴 값을 확인할 때 오류가 날 수 있던 곳을 고쳤습니다.
+- 추가: 아직 찾지 못한 도서관 책을 지도에 표시하고, 가까이 가면 채팅으로 한 번 알려 줍니다. 설정에서 끌 수 있습니다.
+- 변경: 아직 게임에 나오지 않은 대상은 검색 결과에 나오지 않습니다.
 
 ### English
-- Fixed: a Lua error that kept repeating while looking for campfires.
-- Fixed: places that could raise an error when checking a value the game keeps hidden.
+- Added: library books you have not found yet are marked on the map, with one chat line when you get close. You can turn it off in the options.
+- Changed: targets that are not in the game yet no longer appear in search results.

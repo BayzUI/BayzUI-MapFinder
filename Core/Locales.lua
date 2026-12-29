@@ -1277,6 +1277,83 @@ for loc, tbl in pairs(campfireStrings) do
     end
 end
 
+local libraryBookText = {
+    libraryBooks = {
+        "Alert and map mark for library books not found yet",
+        "못 찾은 도서관 책 알림과 지도 표시",
+        "Hinweis und Kartensymbol für noch fehlende Bibliotheksbücher",
+        "Alerte et repère pour les livres de bibliothèque manquants",
+        "Aviso y marca en el mapa de libros de biblioteca que faltan",
+        "Оповещение и метка для ненайденных библиотечных книг",
+        "未找到的图书馆书籍提醒与地图标记",
+        "未找到的圖書館書籍提醒與地圖標記",
+    },
+    libraryBookNear = {
+        "A library book you have not found is close by: %s",
+        "아직 못 찾은 도서관 책이 가까이 있습니다: %s",
+        "Ein noch fehlendes Bibliotheksbuch ist in der Nähe: %s",
+        "Un livre de bibliothèque manquant est tout près : %s",
+        "Hay cerca un libro de biblioteca que te falta: %s",
+        "Рядом есть ещё не найденная библиотечная книга: %s",
+        "附近有你还没找到的图书馆书籍：%s",
+        "附近有你還沒找到的圖書館書籍：%s",
+    },
+    libraryBookPin = {
+        "Library book · found %d of %d",
+        "도서관 책 · 찾은 책 %d/%d권",
+        "Bibliotheksbuch · %d von %d gefunden",
+        "Livre de bibliothèque · %d trouvés sur %d",
+        "Libro de biblioteca · %d de %d encontrados",
+        "Библиотечная книга · найдено %d из %d",
+        "图书馆书籍 · 已找到 %d/%d",
+        "圖書館書籍 · 已找到 %d/%d",
+    },
+    libraryBookHint_cave = {
+        "It lies inside the cave.",
+        "동굴 안에 있습니다.",
+        "Es liegt in der Höhle.",
+        "Il se trouve dans la grotte.",
+        "Está dentro de la cueva.",
+        "Она внутри пещеры.",
+        "在洞穴里面。",
+        "在洞穴裡面。",
+    },
+    libraryBookHint_crypt = {
+        "It lies underground, in the crypt.",
+        "지하 납골당 안에 있습니다.",
+        "Es liegt unterirdisch in der Gruft.",
+        "Il se trouve sous terre, dans la crypte.",
+        "Está bajo tierra, en la cripta.",
+        "Она под землёй, в склепе.",
+        "在地下墓穴里。",
+        "在地下墓穴裡。",
+    },
+    libraryBookHint_cage = {
+        "It is in a locked cage. The key drops from the murlocs around it.",
+        "잠긴 우리 안에 있습니다. 열쇠는 주변 멀록이 떨어뜨립니다.",
+        "Es liegt in einem verschlossenen Käfig. Den Schlüssel haben die Murlocs ringsum.",
+        "Il est dans une cage verrouillée. La clé vient des murlocs alentour.",
+        "Está en una jaula cerrada. La llave la sueltan los múrlocs de alrededor.",
+        "Она в запертой клетке. Ключ выпадает из мурлоков рядом.",
+        "在上锁的笼子里，钥匙由周围的鱼人掉落。",
+        "在上鎖的籠子裡，鑰匙由周圍的魚人掉落。",
+    },
+}
+local libraryBookTip = {
+    "Writes one chat line when a library book this character has not found is within 100 yards, and marks those books on zone maps. A mark disappears once you have the book or handed it in.",
+    "이 캐릭터가 아직 못 찾은 도서관 책이 100미터 안에 있으면 채팅에 한 번 알리고 지역 지도에 책 표시를 합니다. 책을 갖거나 반납하면 표시가 사라집니다.",
+    "Meldet einmal im Chat, wenn ein noch fehlendes Bibliotheksbuch näher als 100 Meter ist, und markiert diese Bücher auf Gebietskarten. Das Symbol verschwindet, sobald du das Buch hast oder abgegeben hast.",
+    "Écrit une ligne dans la discussion quand un livre manquant est à moins de 100 mètres et marque ces livres sur les cartes de zone. Le repère disparaît une fois le livre obtenu ou rendu.",
+    "Escribe una línea en el chat cuando un libro que te falta está a menos de 100 metros y marca esos libros en los mapas de zona. La marca desaparece al tener o entregar el libro.",
+    "Один раз пишет в чат, когда ненайденная книга ближе 100 метров, и отмечает такие книги на картах зон. Метка исчезает, когда книга у вас или сдана.",
+    "当角色尚未找到的图书馆书籍在100码内时，在聊天中提示一次，并在区域地图上标记。拿到或交出后标记消失。",
+    "當角色尚未找到的圖書館書籍在100碼內時，在聊天中提示一次，並在區域地圖上標記。拿到或交出後標記消失。",
+}
+for index, loc in ipairs({ "enUS", "koKR", "deDE", "frFR", "esES", "ruRU", "zhCN", "zhTW" }) do
+    for key, texts in pairs(libraryBookText) do LOCALES[loc][key] = texts[index] end
+    local tips = loc == "koKR" and OPTION_TIPS_KO or loc == "enUS" and OPTION_TIPS_EN or OPTION_TIPS_OTHER[loc]
+    if tips then tips.libraryBooks = libraryBookTip[index] end
+end
 local sparkleStrings = {
     enUS = {
         lootGatherSparkles = "Quest item / gather / skinning sparkles & soft-interact",

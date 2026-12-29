@@ -115,4 +115,6 @@ Modules\RareAlert.lua
 Modules\CampfireRadar.lua
 Modules\NpcSpots.lua
 Modules\ZoneExits.lua
+Data\LibraryBooks.lua
+Modules\LibraryBooks.lua
 Modules\PetsAndRouting.lua

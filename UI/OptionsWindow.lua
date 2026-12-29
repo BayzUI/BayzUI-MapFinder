@@ -304,6 +304,9 @@ ensureWindow = function()
                             toggleRow("rareAlert", function() return L.rareAlert end, true),
                             toggleRow("rareAlertSound", function() return L.rareAlertSound end, true),
                             toggleRow("sharedRareAlert", function() return tr("같은 지역·위상 실시간 희귀 공유 알림", "Live same-zone/layer shared rare alerts") end, true),
+                            toggleRow("libraryBooks", function() return L.libraryBooks end, true, function()
+                                if ns.LibraryBookFinder then pcall(ns.LibraryBookFinder.Refresh) end
+                            end),
                             toggleRow("campfireRadar", function() return L.campfireRadar or tr("야영(모닥불) 실시간 공유 레이더", "Live shared campfire radar") end, true, function()
                                 if ns.CampfireRadar and ns.CampfireRadar.RenderPins then pcall(ns.CampfireRadar.RenderPins) end
                             end),

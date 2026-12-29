@@ -1047,7 +1047,8 @@ do
     if type(share) == "table" and type(share.RegisterCallback) == "function" then
         share.RegisterCallback("BayzUI-MapFinder-Marks", function(kinds)
             if type(kinds) ~= "table" or not kinds.mapMarks then return end
-            for _, fn in ipairs({ ns.RefreshTransitPins, ns.RefreshServiceNpcPins, ns.RefreshQuestLogPins, ns.RefreshQuestObjectivePins }) do
+            for _, fn in ipairs({ ns.RefreshTransitPins, ns.RefreshServiceNpcPins, ns.RefreshQuestLogPins, ns.RefreshQuestObjectivePins,
+                ns.LibraryBookFinder and ns.LibraryBookFinder.Refresh }) do
                 if type(fn) == "function" then pcall(fn) end
             end
         end)

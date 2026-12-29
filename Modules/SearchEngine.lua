@@ -790,7 +790,22 @@ local CLOSED_QUEST_RANGES = {
 
 local CLOSED_INSTANCE_MAPS = {
     [309] = true, [409] = true, [469] = true, [509] = true, [531] = true, [533] = true,
+    [2784] = true, [2789] = true, [2791] = true, [2804] = true, [2832] = true, [2856] = true, [2875] = true,
 }
+
+local CLOSED_NPCS = {
+    [6109] = true, [12397] = true, [14887] = true, [14888] = true, [14889] = true, [14890] = true,
+}
+
+local function isClosedNpc(id)
+    if not CLOSED_NPCS[id] then return false end
+    local D = _G.BayzUI_Data
+    if type(D) == "table" and type(D.GateOf) == "function" and type(D.IsGateOpen) == "function" then
+        local ok, gate = pcall(D.GateOf, "npc", id)
+        if ok and gate then return D.IsGateOpen(gate) == false end
+    end
+    return true
+end
 
 local function isClosedMap(mapID)
     if type(mapID) ~= "number" or mapID <= 0 then return false end
@@ -831,6 +846,7 @@ local function isEntityAllowed(e)
     if (kind == "quest" or kind == "item") and not isIdAllowed(kind, e.id) then
         return false
     end
+    if kind == "npc" and isClosedNpc(e.id) then return false end
     local rawSp = rawget(e, "spawns")
     if type(rawSp) == "table" then
         if #rawSp > 0 then

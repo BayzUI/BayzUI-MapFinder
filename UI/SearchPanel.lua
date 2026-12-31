@@ -544,7 +544,8 @@ local catButtons = {}
 local filteredResults = {}
 local scrollOffset = 0
 local VISIBLE_ROWS = 10
-local MAX_MATCHES = 300
+-- as many as sortResultsByProximity puts in order, so the nearest results are not cut off before the sorting
+local MAX_MATCHES = 1500
 
 local searchWorker = CreateFrame("Frame")
 local hasSearching = false
@@ -667,8 +668,11 @@ refreshRows = function()
     if scrollOffset > maxOffset then scrollOffset = maxOffset end
     if scrollOffset < 0 then scrollOffset = 0 end
     if sliderWidget then
+        -- a shorter list moves the slider by itself: that move is not the player's
+        sliderWidget.syncing = true
         sliderWidget:SetMinMaxValues(0, maxOffset)
         sliderWidget:SetValue(scrollOffset)
+        sliderWidget.syncing = nil
         sliderWidget:SetShown(maxOffset > 0)
     end
     local pct = (searchTotal > 0) and math.min(99, math.floor(((searchCursor - 1) / searchTotal) * 100)) or 0
@@ -1722,7 +1726,8 @@ function EntityExplorerPanel.init()
     sliderWidget:SetObeyStepOnDrag(true)
     sliderWidget:SetScript("OnEnter", function() flatThumb:SetVertexColor(Theme.accent[1], Theme.accent[2], Theme.accent[3], 1.0) end)
     sliderWidget:SetScript("OnLeave", function() flatThumb:SetVertexColor(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.78) end)
-    sliderWidget:SetScript("OnValueChanged", function(_, v)
+    sliderWidget:SetScript("OnValueChanged", function(self, v)
+        if self.syncing then return end
         v = math.floor(v + 0.5)
         if v ~= scrollOffset then
             scrollOffset = v
@@ -2522,12 +2527,15 @@ local function resolvePasteZoneMapID(zoneText)
     local cache = buildPasteZoneCache()
     local key = lower(trimmed)
     if cache[key] then return cache[key] end
+    -- a part of a name fits several zones: always the closest name in length, then the lowest map number
+    local best, bestGap
     for nameKey, mapID in pairs(cache) do
         if nameKey:find(key, 1, true) or key:find(nameKey, 1, true) then
-            return mapID
+            local gap = math.abs(#nameKey - #key)
+            if not best or gap < bestGap or (gap == bestGap and mapID < best) then best, bestGap = mapID, gap end
         end
     end
-    return nil
+    return best
 end
 
 local function currentFallbackMapID()
@@ -2566,8 +2574,13 @@ function ns.ParseCoordinateLines(text, defaultMapID)
                 local xPct = tonumber(xStr)
                 local yPct = tonumber(yStr)
                 if xPct and yPct and xPct >= 0 and xPct <= 100 and yPct >= 0 and yPct <= 100 then
-                    local prefix = body:sub(1, xStart - 1):gsub("^%s+", ""):gsub("[%s,:;%-]+$", "")
-                    local suffix = body:sub(yEnd + 1):gsub("^[%s,:;%-]+", ""):gsub("%s+$", "")
+                    -- "(42.5, 60.1)" and "[42.5, 60.1]": the brackets belong to the numbers, not to a name
+                    local before, after = body:sub(1, xStart - 1), body:sub(yEnd + 1)
+                    if before:find("[%(%[]%s*$") and after:find("^%s*[%)%]]") then
+                        before, after = before:gsub("[%(%[]%s*$", ""), after:gsub("^%s*[%)%]]", "")
+                    end
+                    local prefix = before:gsub("^%s+", ""):gsub("[%s,:;%-]+$", "")
+                    local suffix = after:gsub("^[%s,:;%-]+", ""):gsub("%s+$", "")
                     local mapID = explicitMapID
                     local zoneName
                     if not mapID and prefix ~= "" then

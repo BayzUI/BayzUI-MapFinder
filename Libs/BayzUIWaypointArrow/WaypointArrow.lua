@@ -2,7 +2,7 @@ local ADDON_NAME, ns = ...
 local type, pcall, tostring, tonumber, ipairs = type, pcall, tostring, tonumber, ipairs
 local atan2, sqrt, floor, abs = math.atan2 or math.atan, math.sqrt, math.floor, math.abs
 
-local LIB_VERSION = 9
+local LIB_VERSION = 10
 
 local lib = _G.BayzUI_WaypointArrow
 if type(lib) ~= "table" then
@@ -555,6 +555,15 @@ local function labelFor(mapID, x, y)
         return l.text, type(l.source) == "string" and l.source or nil
     end
     return mapName(mapID), nil
+end
+
+-- the name given to the pin that is set now, and who gave it; nil when it has none
+function lib.GetLabel()
+    local mapID, x, y = currentWaypoint()
+    if not mapID then return nil end
+    local text, source = labelFor(mapID, x, y)
+    if text == mapName(mapID) and not source then return nil end
+    return text, source
 end
 
 local lastDist, lastDistAt, smoothSpeed = nil, nil, 0

@@ -584,6 +584,58 @@ local function resolveCorpsePosition()
     return nil
 end
 
+local function userWaypoint()
+    if not (C_Map and C_Map.HasUserWaypoint and C_Map.GetUserWaypoint) then return nil end
+    local okH, has = pcall(C_Map.HasUserWaypoint)
+    if not (okH and has) then return nil end
+    local okW, wp = pcall(C_Map.GetUserWaypoint)
+    local pos = okW and type(wp) == "table" and wp.position
+    if type(pos) ~= "table" then return nil end
+    local x, y = pos.x, pos.y
+    if (x == nil or y == nil) and type(pos.GetXY) == "function" then x, y = pos:GetXY() end
+    local mapID = safeNum(wp.uiMapID)
+    x, y = safeNum(x), safeNum(y)
+    if mapID and x and y then return { mapID = mapID, x = x, y = y } end
+    return nil
+end
+
+local function samePin(a, b)
+    return a and b and a.mapID == b.mapID and math.abs(a.x - b.x) < 0.005 and math.abs(a.y - b.y) < 0.005 or false
+end
+
+-- The game holds one map pin only. The corpse arrow borrows its place: the player's own pin is kept here, with its
+-- name and whether the arrow followed it, and comes back after the run.
+local ownPin = nil
+
+local function keepOwnPin(corpse)
+    local pin = userWaypoint()
+    if not pin or samePin(pin, corpse) or samePin(pin, activeCorpseWaypoint) then return end
+    local tracked = C_SuperTrack and C_SuperTrack.IsSuperTrackingUserWaypoint
+    if type(tracked) == "function" then
+        local ok, on = pcall(tracked)
+        pin.quiet = ok and not isSecret(on) and on == false
+    end
+    local arrow = _G.BayzUI_WaypointArrow
+    if type(arrow) == "table" and type(arrow.GetLabel) == "function" then
+        local ok, name, from = pcall(arrow.GetLabel)
+        if ok then pin.name, pin.from = name, from end
+    end
+    ownPin = pin
+end
+
+local function giveBackOwnPin()
+    local pin = ownPin
+    ownPin = nil
+    if not (pin and C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates) then return end
+    local ok, point = pcall(UiMapPoint.CreateFromCoordinates, pin.mapID, pin.x, pin.y)
+    if not (ok and point) then return end
+    pcall(C_Map.SetUserWaypoint, point)
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+        pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, not pin.quiet)
+    end
+    if pin.name and ns.SetWaypointArrowLabel then pcall(ns.SetWaypointArrowLabel, pin.name, pin.from) end
+end
+
 function PR.UpdateCorpseWaypoint()
     if ns.DB and ns.DB.corpseArrow == false then return false end
     local isDead = type(UnitIsDeadOrGhost) == "function" and select(2, pcall(UnitIsDeadOrGhost, "player"))
@@ -597,6 +649,7 @@ function PR.UpdateCorpseWaypoint()
     end
     local pt = UiMapPoint.CreateFromCoordinates(mapID, x, y)
     if not pt then return false end
+    keepOwnPin({ mapID = mapID, x = x, y = y })
     pcall(C_Map.SetUserWaypoint, pt)
     if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
         pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
@@ -612,21 +665,32 @@ function PR.ClearCorpseWaypoint()
     if not activeCorpseWaypoint then return false end
     local was = activeCorpseWaypoint
     activeCorpseWaypoint = nil
-    if C_Map and C_Map.HasUserWaypoint and C_Map.GetUserWaypoint and C_Map.ClearUserWaypoint then
-        local okH, has = pcall(C_Map.HasUserWaypoint)
-        if okH and has then
-            local okW, wp = pcall(C_Map.GetUserWaypoint)
-            if okW and type(wp) == "table" and wp.uiMapID == was.mapID then
-                local px = wp.position and (wp.position.x or (wp.position.GetXY and select(1, wp.position:GetXY())))
-                local py = wp.position and (wp.position.y or (wp.position.GetXY and select(2, wp.position:GetXY())))
-                if safeNum(px) and safeNum(py) and math.abs(px - was.x) < 0.005 and math.abs(py - was.y) < 0.005 then
-                    pcall(C_Map.ClearUserWaypoint)
-                    return true
-                end
-            end
-        end
+    local pin = userWaypoint()
+    -- a pin set during the run back is the newer one: it stays
+    if pin and not samePin(pin, was) then
+        ownPin = nil
+        return false
     end
-    return false
+    if pin and C_Map.ClearUserWaypoint then pcall(C_Map.ClearUserWaypoint) end
+    giveBackOwnPin()
+    return pin ~= nil
+end
+
+local function corpseWaypointSoon(delay, again)
+    if not (C_Timer and C_Timer.After) then
+        pcall(PR.UpdateCorpseWaypoint)
+        return
+    end
+    C_Timer.After(delay, function()
+        local ok, set = pcall(PR.UpdateCorpseWaypoint)
+        if again and not (ok and set) then corpseWaypointSoon(again) end
+    end)
+end
+
+local function stillGhost()
+    if type(UnitIsDeadOrGhost) ~= "function" then return false end
+    local ok, dead = pcall(UnitIsDeadOrGhost, "player")
+    return ok and not isSecret(dead) and dead and true or false
 end
 
 local evFrame = CreateFrame("Frame")
@@ -672,13 +736,14 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         pcall(PR.InspectWildUnit, arg1)
     elseif event == "PLAYER_DEAD" then
-        if C_Timer and C_Timer.After then
-            C_Timer.After(0.5, function() pcall(PR.UpdateCorpseWaypoint) end)
-        else
-            pcall(PR.UpdateCorpseWaypoint)
-        end
+        corpseWaypointSoon(0.5)
     elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
-        pcall(PR.ClearCorpseWaypoint)
+        -- PLAYER_ALIVE also fires when the spirit is released; the run back starts then.
+        if stillGhost() then
+            corpseWaypointSoon(0.5, 2)
+        else
+            pcall(PR.ClearCorpseWaypoint)
+        end
     elseif event == "ADDON_LOADED" then
         if arg1 == "BayzUI-BestGear" and ns.WishlistPins and ns.WishlistPins.Subscribe then
             pcall(ns.WishlistPins.Subscribe)
